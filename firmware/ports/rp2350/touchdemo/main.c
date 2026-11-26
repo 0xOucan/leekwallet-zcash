@@ -4,10 +4,23 @@
  * A mock wallet drawn by the firmware's own screen code (oled-core.c and
  * panel-color.c at 480x320) and driven by its touch layer (touch-ui.c), so
  * the gestures can be tried on the glass before the wallet itself is ported.
- * Nothing here holds a key: the QR is a fixed string and "Sign" signs
- * nothing.
+ * Nothing here holds a key: the QR is a fixed string, "Sign" signs nothing,
+ * the PIN pad checks nothing and the seed keyboard stores nothing.
  *
- * Every gesture's events are printed over USB serial ("EV ...").
+ * What it shows:
+ *   - Main menu: a list longer than the screen (scrollbar), and LOCK as a
+ *     padlock top right, held LOCK_HOLD_US (3 s) through a lock screen like
+ *     ui.c's;
+ *   - Sign a send: OK must be held 1.5 s ("HOLD SIGN" fills);
+ *   - PIN pad: the shuffled pad, its order drawn from the RP2350 TRNG through
+ *     random_buffer() and the entropy gate (compat/src/trng.c), new for every
+ *     entry;
+ *   - Seed word: the BIP-39 keyboard, twelve words;
+ *   - Settings: a scrolling list.
+ *
+ * Events are printed over USB serial ("EV ..."), and taps on the two
+ * widgets as "PAD key" / "SEED key" with no key named: the pad's layout, the
+ * digits and the words never leave the board.
  */
 #include <stdio.h>
 #include <string.h>
@@ -17,30 +30,50 @@
 
 #include "board.h"
 
+#include "lock-hold.h"
+#include "memzero.h"
 #include "oled.h"
 #include "oled-core.h"
+#include "oled-st7796.h"
+#include "pin-pad.h"
+#include "rand.h"
+#include "seed-keys.h"
 #include "st7796.h"
 #include "touch-ft6336.h"
 #include "touch-ui.h"
 
-typedef enum { S_MENU, S_SETTINGS, S_QR, S_SIGN, S_SIGNED, S_ABOUT } Screen;
+typedef enum {
+    S_MENU, S_SETTINGS, S_QR, S_SIGN, S_SIGNED, S_ABOUT,
+    S_LOCK_HOLD, S_LOCKED, S_PIN, S_PIN_DONE, S_SEED, S_SEED_DONE,
+} Screen;
 
 static Screen screen = S_MENU;
-static int menu_sel = 0;        /* index into menu_items */
+static int menu_sel = 0, menu_top = 0;
 static int set_sel = 0, set_top = 0;
-static int sign_sel = 1;        /* 0 Approve, 1 Reject: start on the safe one */
 
-static const char *const menu_items[] = {"Receive", "Sign a send", "Settings", "About"};
-#define MENU_N 4
+static const char *const menu_items[] = {"Receive", "Sign a send", "PIN pad", "Seed word",
+                                         "Settings", "About"};
+#define MENU_N 6
+#define MENU_VISIBLE 5          /* rows 2..6 */
 static const char *const set_items[] = {"Screen", "Language", "Auto lock", "PIN",
                                         "Camera", "QR speed", "Wipe", "Firmware"};
 #define SET_N 8
-#define SET_VISIBLE 5           /* rows 2..6 */
+#define SET_VISIBLE 5
 
-static void title(const char *t)
+/* The widgets' state. */
+static PinPad pad;
+static bool pad_unlock;          /* the pad is the unlock after a lock */
+static SeedKeys seed;
+static int seed_words;           /* how many were chosen; the words are not kept */
+#define SEED_TARGET 12
+static int64_t lock_hold_at;
+
+static TouchUi t;
+
+static void title(const char *s)
 {
     oled_set_role(OLED_ROLE_ACCENT);
-    oled_draw_string(0, 0, t);
+    oled_draw_string(0, 0, s);
     oled_set_role(OLED_ROLE_AUTO);
 }
 
@@ -51,54 +84,121 @@ static void item(int page, bool selected, const char *text)
     oled_draw_string((uint8_t)page, 0, buf);
 }
 
+static bool is_widget(Screen s) { return s == S_PIN || s == S_SEED; }
+
+static void draw_lock_hold(void)
+{
+    int64_t held = (int64_t)time_us_64() - lock_hold_at;
+    if (held < 0) held = 0;
+    int filled = (int)(held * 16 / LOCK_HOLD_US);
+    if (filled > 16) filled = 16;
+    char bar[19];
+    bar[0] = '[';
+    for (int i = 0; i < 16; i++) bar[i + 1] = i < filled ? '#' : ' ';
+    bar[17] = ']';
+    bar[18] = '\0';
+    title("Lock device");
+    oled_draw_string(2, 0, "Keep holding");
+    oled_draw_string(4, 0, bar);
+    oled_draw_string(6, 0, "Let go to cancel");
+}
+
+static Screen drawn = (Screen)-1;
+static int widget_key = -1;      /* the widget key under the finger, lit */
+
 static void draw(void)
 {
-    oled_clear();
-    switch (screen) {
-    case S_MENU:
-        title("LeekWallet Zcash");
-        for (int i = 0; i < MENU_N; i++) item(2 + i, i == menu_sel, menu_items[i]);
-        oled_draw_string(7, 0, "X:LOCK  TURN  OK:SEL");
-        break;
-    case S_SETTINGS:
-        title("Settings");
-        for (int i = 0; i < SET_VISIBLE; i++) {
-            const int k = set_top + i;
-            if (k < SET_N) item(2 + i, k == set_sel, set_items[k]);
+    if (screen == S_PIN) {
+        char status[22];
+        snprintf(status, sizeof status, "%s", pad_unlock ? "Any 4-8" : "Demo: 4-8");
+        oled_st7796_draw_pin_pad(&pad, pad_unlock ? "Unlock" : "Enter PIN", status, -1, 0, ST7796_HEIGHT);
+    } else if (screen == S_SEED) {
+        char tt[22];
+        snprintf(tt, sizeof tt, "Word %d/%d", seed_words + 1, SEED_TARGET);
+        oled_st7796_draw_seed_keys(&seed, tt, -1, 0, ST7796_HEIGHT);
+    } else {
+        oled_clear();
+        switch (screen) {
+        case S_MENU:
+            title("LeekWallet Zcash");
+            for (int i = 0; i < MENU_VISIBLE; i++) {
+                const int k = menu_top + i;
+                if (k < MENU_N) item(2 + i, k == menu_sel, menu_items[k]);
+            }
+            oled_set_scroll(menu_top, MENU_VISIBLE, MENU_N);
+            oled_draw_string(7, 0, "X:LOCK  TURN  OK:SEL");
+            break;
+        case S_SETTINGS:
+            title("Settings");
+            for (int i = 0; i < SET_VISIBLE; i++) {
+                const int k = set_top + i;
+                if (k < SET_N) item(2 + i, k == set_sel, set_items[k]);
+            }
+            oled_set_scroll(set_top, SET_VISIBLE, SET_N);
+            oled_draw_string(7, 0, "X:BACK  TURN  OK:SEL");
+            break;
+        case S_QR:
+            oled_set_qr_caption("Receive (demo)");
+            oled_draw_qrcode("utest1demo0nothing0to0see0here0this0is0the0rp2350"
+                             "0touch0demo0qr0code0please0do0not0send0funds");
+            break;
+        case S_SIGN:
+            title("Sign this send?");
+            oled_draw_string(2, 0, "To  utest1qz...k8f3");
+            oled_draw_string(3, 0, "Amt 0.0010 TAZ");
+            oled_draw_string(5, 0, "Hold SIGN to sign");
+            oled_draw_string(7, 0, "X:REJECT     OK:SIGN");
+            break;
+        case S_SIGNED:
+            oled_set_role(OLED_ROLE_OK);
+            title("Signed (demo)");
+            oled_set_role(OLED_ROLE_AUTO);
+            oled_draw_string(3, 0, "Nothing was signed:");
+            oled_draw_string(4, 0, "this is the demo.");
+            oled_draw_string(7, 0, "X:BACK");
+            break;
+        case S_ABOUT:
+            title("About");
+            oled_draw_string(2, 0, "RP2350 Touch 3.5");
+            oled_draw_string(3, 0, "Touch demo build");
+            oled_draw_string(4, 0, "Tap rows, swipe,");
+            oled_draw_string(5, 0, "swipe right = back");
+            oled_draw_string(7, 0, "X:BACK");
+            break;
+        case S_LOCK_HOLD:
+            draw_lock_hold();
+            break;
+        case S_LOCKED:
+            title("Locked (demo)");
+            oled_draw_string(3, 0, "Tap OK to unlock");
+            oled_draw_string(7, 0, "OK:UNLOCK");
+            break;
+        case S_PIN_DONE:
+            oled_set_role(OLED_ROLE_OK);
+            title("PIN taken");
+            oled_set_role(OLED_ROLE_AUTO);
+            oled_draw_string(3, 0, "Checked nothing,");
+            oled_draw_string(4, 0, "and wiped it.");
+            oled_draw_string(7, 0, "X:BACK");
+            break;
+        case S_SEED_DONE:
+            oled_set_role(OLED_ROLE_OK);
+            title("12 words (demo)");
+            oled_set_role(OLED_ROLE_AUTO);
+            oled_draw_string(3, 0, "Nothing was stored.");
+            oled_draw_string(7, 0, "X:BACK");
+            break;
+        default:
+            break;
         }
-        oled_draw_string(7, 0, "X:BACK  TURN  OK:SEL");
-        break;
-    case S_QR:
-        oled_set_qr_caption("Receive (demo)");
-        oled_draw_qrcode("utest1demo0nothing0to0see0here0this0is0the0rp2350"
-                         "0touch0demo0qr0code0please0do0not0send0funds");
-        break;
-    case S_SIGN:
-        title("Sign this send?");
-        oled_draw_string(2, 0, "To  utest1qz...k8f3");
-        oled_draw_string(3, 0, "Amt 0.0010 TAZ");
-        item(4, sign_sel == 0, "Approve");
-        item(5, sign_sel == 1, "Reject");
-        oled_draw_string(7, 0, "X:REJECT     OK:SIGN");
-        break;
-    case S_SIGNED:
-        oled_set_role(OLED_ROLE_OK);
-        title("Signed (demo)");
-        oled_set_role(OLED_ROLE_AUTO);
-        oled_draw_string(3, 0, "Nothing was signed:");
-        oled_draw_string(4, 0, "this is the demo.");
-        oled_draw_string(7, 0, "X:BACK");
-        break;
-    case S_ABOUT:
-        title("About");
-        oled_draw_string(2, 0, "RP2350 Touch 3.5");
-        oled_draw_string(3, 0, "Touch demo build");
-        oled_draw_string(4, 0, "Tap rows, swipe,");
-        oled_draw_string(5, 0, "swipe right = back");
-        oled_draw_string(7, 0, "X:BACK");
-        break;
+        oled_flush();
     }
-    oled_flush();
+    if (screen != drawn) {
+        /* A different screen: the touch guards start over. */
+        drawn = screen;
+        widget_key = -1;
+        touch_ui_screen_changed(&t, (int64_t)time_us_64());
+    }
 }
 
 static const char *ev_name(button_id_t b)
@@ -112,6 +212,27 @@ static const char *ev_name(button_id_t b)
     }
 }
 
+static void open_pin(bool unlock)
+{
+    /* A fresh layout for every entry, from the TRNG via the entropy gate. */
+    pin_pad_begin(&pad, 4, PIN_PAD_MAX_LEN, random_buffer);
+    pad_unlock = unlock;
+    screen = S_PIN;
+}
+
+static void open_seed(void)
+{
+    seed_keys_reset(&seed);
+    seed_words = 0;
+    screen = S_SEED;
+}
+
+static void scroll_window(int sel, int *top, int visible)
+{
+    if (sel < *top) *top = sel;
+    if (sel >= *top + visible) *top = sel - visible + 1;
+}
+
 static void handle(button_id_t b)
 {
     printf("EV %s on screen %d\n", ev_name(b), (int)screen);
@@ -119,38 +240,149 @@ static void handle(button_id_t b)
     case S_MENU:
         if (b == BUTTON_UP && menu_sel > 0) menu_sel--;
         else if (b == BUTTON_DOWN && menu_sel < MENU_N - 1) menu_sel++;
-        else if (b == BUTTON_ACCEPT) {
-            const Screen to[MENU_N] = {S_QR, S_SIGN, S_SETTINGS, S_ABOUT};
-            screen = to[menu_sel];
-            sign_sel = 1;
+        else if (b == BUTTON_CANCEL) {
+            /* LOCK, held: as ui.c's SCREEN_LOCK_HOLD. */
+            screen = S_LOCK_HOLD;
+            lock_hold_at = (int64_t)time_us_64();
+        } else if (b == BUTTON_ACCEPT) {
+            switch (menu_sel) {
+            case 0: screen = S_QR; break;
+            case 1: screen = S_SIGN; break;
+            case 2: open_pin(false); break;
+            case 3: open_seed(); break;
+            case 4: screen = S_SETTINGS; break;
+            default: screen = S_ABOUT; break;
+            }
         }
+        scroll_window(menu_sel, &menu_top, MENU_VISIBLE);
         break;
     case S_SETTINGS:
         if (b == BUTTON_UP && set_sel > 0) set_sel--;
         else if (b == BUTTON_DOWN && set_sel < SET_N - 1) set_sel++;
         else if (b == BUTTON_CANCEL) screen = S_MENU;
-        if (set_sel < set_top) set_top = set_sel;
-        if (set_sel >= set_top + SET_VISIBLE) set_top = set_sel - SET_VISIBLE + 1;
+        scroll_window(set_sel, &set_top, SET_VISIBLE);
         break;
     case S_QR:
         if (b == BUTTON_CANCEL || b == BUTTON_ACCEPT) screen = S_MENU;
         break;
     case S_SIGN:
-        if (b == BUTTON_UP) sign_sel = 0;
-        else if (b == BUTTON_DOWN) sign_sel = 1;
-        else if (b == BUTTON_CANCEL) screen = S_MENU;
-        else if (b == BUTTON_ACCEPT) screen = sign_sel == 0 ? S_SIGNED : S_MENU;
+        if (b == BUTTON_CANCEL) screen = S_MENU;
+        else if (b == BUTTON_ACCEPT) screen = S_SIGNED;   /* only after the hold */
+        break;
+    case S_LOCK_HOLD:
+        screen = S_MENU;   /* any other event abandons it, as in ui.c */
+        break;
+    case S_LOCKED:
+        if (b == BUTTON_ACCEPT) open_pin(true);
         break;
     case S_SIGNED:
     case S_ABOUT:
+    case S_PIN_DONE:
+    case S_SEED_DONE:
         if (b == BUTTON_CANCEL) screen = S_MENU;
+        break;
+    default:
         break;
     }
 }
 
+/* ------------------------------------------------- the widgets' touches */
+
+static int widget_hit(int x, int y)
+{
+    return screen == S_PIN ? pin_pad_hit(x, y) : seed_keys_hit(x, y);
+}
+
+static void widget_rect(int key, int *y0, int *y1)
+{
+    if (screen == S_PIN) {
+        PinPadRect r;
+        pin_pad_key_rect(key, &r);
+        *y0 = r.y; *y1 = r.y + r.h;
+    } else {
+        SeedKeysRect r;
+        seed_keys_key_rect(key, &r);
+        *y0 = r.y; *y1 = r.y + r.h;
+    }
+}
+
+static void widget_redraw_key(int key, int lit)
+{
+    int y0, y1;
+    widget_rect(key, &y0, &y1);
+    if (screen == S_PIN) {
+        oled_st7796_draw_pin_pad(&pad, pad_unlock ? "Unlock" : "Enter PIN",
+                                 pad_unlock ? "Any 4-8" : "Demo: 4-8", lit, y0, y1);
+    } else {
+        char tt[22];
+        snprintf(tt, sizeof tt, "Word %d/%d", seed_words + 1, SEED_TARGET);
+        oled_st7796_draw_seed_keys(&seed, tt, lit, y0, y1);
+    }
+}
+
+static void widget_press(int key)
+{
+    if (screen == S_PIN) {
+        char pin[PIN_PAD_MAX_LEN + 1];
+        const PinPadAction a = pin_pad_press(&pad, key, pin);
+        printf("PAD key\n");   /* never which key: the layout is secret */
+        memzero(pin, sizeof pin);   /* the demo checks nothing */
+        if (a == PIN_PAD_SUBMIT) screen = pad_unlock ? S_MENU : S_PIN_DONE;
+        else if (a == PIN_PAD_CANCEL) screen = pad_unlock ? S_LOCKED : S_MENU;
+        if (a != PIN_PAD_NONE) draw();
+        else widget_redraw_key(key, -1);
+        return;
+    }
+    int word = -1;
+    const SeedKeysAction a = seed_keys_press(&seed, key, &word);
+    printf("SEED key\n");
+    if (a == SEED_KEYS_WORD) {
+        word = -1;
+        if (++seed_words >= SEED_TARGET) {
+            seed_keys_wipe(&seed);
+            screen = S_SEED_DONE;
+        }
+    } else if (a == SEED_KEYS_BACK) {
+        if (seed_words > 0) seed_words--;
+        else {
+            seed_keys_wipe(&seed);
+            screen = S_MENU;
+        }
+    } else if (a == SEED_KEYS_CANCEL) {
+        screen = S_MENU;
+    }
+    if (a != SEED_KEYS_NONE) draw();
+    else widget_redraw_key(key, -1);
+}
+
+/* One touch sample on a widget screen: light the key under the finger, act
+ * on lift if the finger is still on it. The touch guards come from touch-ui
+ * (fed the same samples): nothing that began before the screen counts. */
+static void widget_sample(bool down, int x, int y)
+{
+    if (down) {
+        if (touch_ui_ignoring(&t)) return;
+        const int key = widget_hit(x, y);
+        if (key != widget_key) {
+            const int old = widget_key;
+            widget_key = key;
+            if (old >= 0) widget_redraw_key(old, -1);
+            if (key >= 0) widget_redraw_key(key, key);
+        }
+        return;
+    }
+    if (widget_key >= 0) {
+        const int key = widget_key;
+        widget_key = -1;
+        widget_press(key);
+    }
+}
+
+/* ------------------------------------------------------------------ AXP */
+
 /* The PWR key belongs to the AXP2101 PMIC (I2C 0x34), not a GPIO. Its IRQ
  * status registers 0x48-0x4A are read here, never written, to learn which
- * bits a short and a long press set: the first step to locking from it. */
+ * bits a short and a long press set. */
 #define AXP_ADDR 0x34
 static bool axp_read(uint8_t reg, uint8_t *v)
 {
@@ -175,7 +407,9 @@ static void axp_poll(void)
 
 static TouchScreen snapshot(void)
 {
-    const TouchScreen s = {.glyphs = oled_core_glyphs(), .qr_shown = screen == S_QR,
+    /* A widget screen is not a text screen: no rows, no footer, no hold. */
+    const TouchScreen s = {.glyphs = is_widget(screen) ? NULL : oled_core_glyphs(),
+                           .qr_shown = screen == S_QR || is_widget(screen),
                            .lock_icon = BOARD_LOCK_ICON};
     return s;
 }
@@ -185,14 +419,16 @@ int main(void)
     stdio_init_all();
     oled_init();
     const bool touch = touch_ft6336_init();
+    touch_ui_init(&t, ST7796_WIDTH, ST7796_HEIGHT);
     draw();
     uint8_t en[3] = {0};
     for (int i = 0; i < 3; i++) axp_read((uint8_t)(0x40 + i), &en[i]);
     printf("AXP irq-enable 40=%02x 41=%02x 42=%02x\n", en[0], en[1], en[2]);
 
-    TouchUi t;
-    touch_ui_init(&t, ST7796_WIDTH, ST7796_HEIGHT);
     absolute_time_t hello = make_timeout_time_ms(2000);
+    TouchHoldTarget shown_hold = TOUCH_HOLD_NONE;
+    int shown_permille = -1;
+    int64_t lock_drawn_at = 0;
     for (;;) {
         if (absolute_time_diff_us(hello, get_absolute_time()) >= 0) {
             printf("LEEKTOUCHDEMO touch=%s\n", touch ? "ok" : "MISSING");
@@ -203,18 +439,51 @@ int main(void)
         TouchScreen s = snapshot();
         TouchEvents e = {.n = 0};
         const int64_t now = (int64_t)time_us_64();
-        if (down && !t.down) printf("TOUCH %d,%d\n", x, y);
+        const bool widget = is_widget(screen);
         touch_ui_sample(&t, &s, down, x, y, now, &e);
-        bool redraw = false;
-        for (int i = 0; i < e.n; i++) { handle(e.ev[i]); redraw = true; }
-        if (redraw) {
-            draw();
-            s = snapshot();
-            TouchEvents f = {.n = 0};
-            touch_ui_on_frame(&t, &s, (int64_t)time_us_64(), &f);
-            for (int i = 0; i < f.n; i++) handle(f.ev[i]);
-            if (f.n) draw();
+        if (widget) {
+            widget_sample(down, x, y);
+        } else {
+            bool redraw = false;
+            for (int i = 0; i < e.n; i++) { handle(e.ev[i]); redraw = true; }
+            if (redraw) {
+                draw();
+                s = snapshot();
+                TouchEvents f = {.n = 0};
+                touch_ui_on_frame(&t, &s, (int64_t)time_us_64(), &f);
+                for (int i = 0; i < f.n; i++) handle(f.ev[i]);
+                if (f.n) draw();
+            }
         }
+
+        /* The lock screen, as ui.c's service_lock_hold(): the padlock held
+         * is the Cancel key held. */
+        if (screen == S_LOCK_HOLD) {
+            const int64_t at = (int64_t)time_us_64();
+            if (!touch_ui_cancel_held(&t)) {
+                screen = S_MENU;
+                draw();
+            } else if (at - lock_hold_at >= LOCK_HOLD_US) {
+                printf("LOCKED (demo)\n");
+                screen = S_LOCKED;
+                draw();
+            } else if (at - lock_drawn_at > 250000) {
+                lock_drawn_at = at;
+                draw();   /* advance the bar */
+            }
+        }
+
+        /* Hold feedback: the OK button's bar, the padlock's fill. */
+        const int64_t hn = (int64_t)time_us_64();
+        const TouchHoldTarget ht = widget ? TOUCH_HOLD_NONE : touch_ui_hold_target(&t, hn);
+        const int pm = ht == TOUCH_HOLD_NONE ? -1 : touch_ui_hold_progress(&t, hn) / 25 * 25;
+        if (ht != shown_hold || pm != shown_permille) {
+            oled_st7796_set_hold(ht, pm < 0 ? 0 : pm);
+            if (!widget) oled_st7796_flush_hold();
+            shown_hold = ht;
+            shown_permille = pm;
+        }
+
         static int tick;
         if (++tick % 5 == 0) axp_poll();
         sleep_ms(10);

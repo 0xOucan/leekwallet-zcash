@@ -191,6 +191,11 @@ bool touch_ui_holding(const TouchUi *t);
  *  so the backend fills the right thing: the OK button or the padlock. */
 TouchHoldTarget touch_ui_hold_target(const TouchUi *t, int64_t now_us);
 
+/** True while the touch in progress is being ignored (it began before the
+ *  screen, or inside the settle time). A native widget that reads touches
+ *  itself (the PIN pad) feeds the samples here too and obeys this. */
+bool touch_ui_ignoring(const TouchUi *t);
+
 /** True while a lock gesture's finger is still on the padlock: the board's
  *  button_is_pressed(BUTTON_CANCEL), what ui.c's lock screen polls. */
 bool touch_ui_cancel_held(const TouchUi *t);

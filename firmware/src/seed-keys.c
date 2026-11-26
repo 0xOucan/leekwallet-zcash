@@ -138,7 +138,7 @@ const char *seed_keys_key_label(const SeedKeys *k, int key)
     static const char LETTERS[] = "a\0b\0c\0d\0e\0f\0g\0h\0i\0j\0k\0l\0m\0n\0o\0p\0q\0r\0s\0t\0u\0v\0w\0x\0y\0z";
     if (key >= 0 && key < 26) return &LETTERS[2 * key];
     if (key == SEED_KEY_DEL) return "DEL";
-    if (key == SEED_KEY_CANCEL) return "CANCEL";
+    if (key == SEED_KEY_CANCEL) return "EXIT";
     if (key >= SEED_KEY_SUGG0 && key < SEED_KEY_SUGG0 + SEED_KEYS_SUGG_MAX &&
         key - SEED_KEY_SUGG0 < k->nsugg) {
         return BIP39_WORDLIST_ENGLISH[k->sugg[key - SEED_KEY_SUGG0]];

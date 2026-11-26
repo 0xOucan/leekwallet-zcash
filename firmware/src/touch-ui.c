@@ -238,6 +238,11 @@ void touch_ui_screen_changed(TouchUi *t, int64_t now_us)
     if (t->down) t->ignore = true;
 }
 
+bool touch_ui_ignoring(const TouchUi *t)
+{
+    return t->down && t->ignore;
+}
+
 bool touch_ui_cancel_held(const TouchUi *t)
 {
     return t->down && t->hold && t->hold_live && t->hold_target == TOUCH_HOLD_LOCK;

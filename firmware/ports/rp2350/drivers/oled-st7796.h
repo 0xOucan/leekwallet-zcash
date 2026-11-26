@@ -1,0 +1,45 @@
+/**
+ * What the RP2350 touch board's panel backend (oled-st7796.c) draws beyond
+ * oled.h: the touch layer's feedback, and the native widgets that replace a
+ * knob screen on glass.
+ *
+ *   - Hold progress (touch-ui.h): the protected OK button fills from the left
+ *     while it is held; the padlock fills from the bottom while it is held.
+ *     Set it before a flush; oled_st7796_flush_hold() then redraws only the
+ *     rows that changed (the footer, or the title row's corner), so the fill
+ *     can follow the finger at the loop's rate on a 20 MHz bus.
+ *   - The scrollbar (oled_set_scroll()) and the padlock (touch_ui_lock_icon())
+ *     are drawn by every oled_flush() on their own.
+ *   - The shuffled PIN pad (pin-pad.h) and the seed keyboard (seed-keys.h),
+ *     drawn whole, or only the rows [y0, y1) when one key changed.
+ *
+ * Nothing here logs: the PIN pad's layout and digits never reach the serial
+ * port from this file.
+ */
+#ifndef LEEK_OLED_ST7796_H
+#define LEEK_OLED_ST7796_H
+
+#include "esp_err.h"
+#include "pin-pad.h"
+#include "seed-keys.h"
+#include "touch-ui.h"
+
+/** The hold in progress (touch_ui_hold_target(), touch_ui_hold_progress()),
+ *  or TOUCH_HOLD_NONE. Kept until changed. */
+void oled_st7796_set_hold(TouchHoldTarget target, int permille);
+
+/** Redraw only the rows the hold's fill is in. */
+esp_err_t oled_st7796_flush_hold(void);
+
+/** The PIN pad, rows [y0, y1) (0, ST7796_HEIGHT for all). `status` is the
+ *  line under the dots ("Tries: 3"), may be NULL; `pressed` the key under the
+ *  finger, drawn lit, or -1. */
+esp_err_t oled_st7796_draw_pin_pad(const PinPad *p, const char *title, const char *status,
+                                   int pressed, int y0, int y1);
+
+/** The seed keyboard, rows [y0, y1). `title` is the info box's first line
+ *  ("Word 3/24"); the typed prefix is the second. */
+esp_err_t oled_st7796_draw_seed_keys(const SeedKeys *k, const char *title, int pressed,
+                                     int y0, int y1);
+
+#endif /* LEEK_OLED_ST7796_H */

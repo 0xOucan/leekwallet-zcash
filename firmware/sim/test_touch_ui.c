@@ -456,9 +456,12 @@ static void test_screen_change_guards(void)
     /* A touch that began before the screen appeared is ignored to its lift. */
     TouchEvents e = {.n = 0};
     touch_ui_sample(&t, &s, true, 60, Y(7), now, &e);
+    CHECK(!touch_ui_ignoring(&t));
     touch_ui_screen_changed(&t, now + 50000);
+    CHECK(touch_ui_ignoring(&t));
     touch_ui_sample(&t, &s, false, 0, 0, now + 100000, &e);
     CHECK(e.n == 0);
+    CHECK(!touch_ui_ignoring(&t));
 
     /* So is one that begins within the settle time... */
     now += 100000 + 10000;

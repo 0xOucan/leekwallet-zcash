@@ -31,12 +31,13 @@
  *   +-----------+ +--------------+ +--------------+
  *    q  w  e  r  t  y  u  i  o  p                     56 px
  *      a  s  d  f  g  h  j  k  l
- *   [CANCEL] z  x  c  v  b  n  m  [DEL]
+ *   [EXIT] z  x  c  v  b  n  m  [DEL]
  *
  * Ten letters across 480 px cannot all be 56 px wide with 12 px gaps: the
  * letter keys are 40x56 with 6 px gaps, and a touch in a gap goes to the
  * nearer key, so each letter answers over 46 px. The suggestion buttons are
- * 150x44 (a whole 8-letter word in the 16x32 font needs 128 px).
+ * 136x44 (a whole 8-letter word in the 16x32 font needs 128 px); CANCEL is
+ * labelled EXIT, the four letters its key has room for.
  *
  * Pure: the caller draws (pin-pad.h has the same split) and feeds touches.
  */
@@ -59,7 +60,7 @@
 /* Geometry, panel pixels. */
 #define SEED_KEYS_INFO_X    8          /* the title and prefix box */
 #define SEED_KEYS_INFO_Y    4
-#define SEED_KEYS_INFO_W    140
+#define SEED_KEYS_INFO_W    168
 #define SEED_KEYS_INFO_H    96
 #define SEED_KEYS_KEY_W     40
 #define SEED_KEYS_KEY_H     56
@@ -67,7 +68,7 @@
 #define SEED_KEYS_ROW_GAP   10
 #define SEED_KEYS_ROW0_Y    112
 #define SEED_KEYS_WIDE_W    64         /* CANCEL and DEL */
-#define SEED_KEYS_SUGG_W    150
+#define SEED_KEYS_SUGG_W    136
 #define SEED_KEYS_SUGG_H    44
 
 typedef struct { int x, y, w, h; } SeedKeysRect;
@@ -105,7 +106,7 @@ int seed_keys_hit(int x, int y);
 /** Whether a key does anything now (a dimmed letter, an empty suggestion). */
 bool seed_keys_key_enabled(const SeedKeys *k, int key);
 
-/** What a key shows: "a".."z", "DEL", "CANCEL", a suggested word, or "". */
+/** What a key shows: "a".."z", "DEL", "EXIT" (CANCEL), a suggested word, or "". */
 const char *seed_keys_key_label(const SeedKeys *k, int key);
 
 /** Press `key`. On SEED_KEYS_WORD, *word (if not NULL) is its BIP-39 index. */
