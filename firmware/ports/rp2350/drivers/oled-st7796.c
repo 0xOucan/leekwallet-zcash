@@ -143,7 +143,7 @@ esp_err_t oled_flush(void)
     f.gray_x = g.x; f.gray_y = g.y; f.gray_w = g.w; f.gray_h = g.h;
 
     const TouchScreen ts = {.glyphs = f.glyphs, .qr_shown = f.qr != NULL || f.picture != NULL,
-                            .lock_key = BOARD_HAS_LOCK_KEY};
+                            .lock_icon = BOARD_LOCK_ICON};
     char left[TOUCH_UI_LABEL_MAX + 1], right[TOUCH_UI_LABEL_MAX + 1];
     const bool footer = touch_ui_footer(&ts, left, right);
     const Button btn[2] = {

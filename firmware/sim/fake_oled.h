@@ -61,6 +61,9 @@ const char *fake_oled_qr_caption(void);
 /** What oled_set_qr_fill() asked for since the last clear. */
 bool fake_oled_qr_fill(void);
 int fake_oled_backlight_calls(void);
+/** What oled_set_scroll() said since the last clear: total (0 if none), and
+ *  top and visible through the pointers (either may be NULL). */
+int fake_oled_scroll(int *top, int *visible);
 
 /** Payload of the last oled_draw_qrcode(), or "" if none. */
 const char *fake_oled_qr_data(void);

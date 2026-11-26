@@ -134,6 +134,14 @@ bool mnemonic_entry_on_group(const MnemonicEntry *e);
 MnemonicEntryResult mnemonic_entry_accept(MnemonicEntry *e);
 
 /**
+ * Commit `word` whole, as the touch keyboard (seed-keys.h) hands it over:
+ * only a BIP-39 word, and only while words remain. The prefix typed so far
+ * is dropped. Returns CONTINUE (nothing changed) for anything else. The knob
+ * never calls it.
+ */
+MnemonicEntryResult mnemonic_entry_commit_word(MnemonicEntry *e, const char *word);
+
+/**
  * Undo: drop a character, or step back to the previous word.
  * Returns false when there is nothing left to undo (caller should exit).
  */

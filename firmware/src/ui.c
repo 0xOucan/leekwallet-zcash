@@ -2250,6 +2250,58 @@ static void screen_pin_change_on_button(button_id_t btn)
     ui_invalidate();
 }
 
+#if LEEK_HAS_TOUCH || defined(LEEK_HOST_TEST)
+/* The touch hand-off (ui.h): a whole PIN from the shuffled pad. */
+#include "pin-pad.h"
+_Static_assert(PIN_PAD_MAX_LEN == PIN_MAX_LENGTH, "pin-pad.h and pin.h disagree");
+
+bool ui_touch_pin_screen(char title[22])
+{
+    const char *t;
+    switch (current_screen) {
+        case SCREEN_PIN_SETUP:  t = pin_confirm_mode ? "Confirm PIN" : "Set New PIN"; break;
+        case SCREEN_PIN_UNLOCK: t = "Enter PIN"; break;
+        case SCREEN_PIN_CHANGE:
+            t = pin_change_phase == PIN_CHANGE_CURRENT ? "Current PIN"
+              : pin_change_phase == PIN_CHANGE_NEW     ? "New PIN" : "Confirm PIN";
+            break;
+        default: return false;
+    }
+    if (title) snprintf(title, 22, "%s", t);
+    return true;
+}
+
+void ui_touch_pin_submit(const char *digits)
+{
+    if (!digits || !ui_touch_pin_screen(NULL)) return;
+    pin_entry_reset();
+    for (size_t i = 0; digits[i] && i < PIN_MAX_LENGTH; i++) {
+        if (digits[i] < '0' || digits[i] > '9') {
+            pin_entry_reset();
+            return;
+        }
+        pin_entry_add_digit(digits[i] - '0');
+    }
+    if (!pin_can_submit()) {
+        pin_entry_reset();
+        return;
+    }
+    /* The screen's own submit, as the knob reaches it: OK selected, ACCEPT. */
+    current_digit = PIN_OPTION_SUBMIT;
+    ui_handle_button(BUTTON_ACCEPT);
+    /* Whatever the screen kept (a first entry to confirm), the field itself
+     * is never left holding the PIN. */
+    pin_entry_reset();
+}
+
+void ui_touch_pin_cancel(void)
+{
+    if (!ui_touch_pin_screen(NULL)) return;
+    pin_entry_reset();
+    ui_handle_button(BUTTON_CANCEL);   /* nothing to delete: the way out */
+}
+#endif
+
 /* ============================================================================
  * Main Menu Screen
  * ============================================================================ */
@@ -2324,6 +2376,7 @@ static void screen_main_menu_render(void)
         start = menu_item_count - 3;
     }
     if (start < 0) start = 0;
+    oled_set_scroll(start, 3, menu_item_count);   /* a touch panel's scrollbar */
 
     for (int i = 0; i < 3 && (start + i) < menu_item_count; i++) {
         int item_idx = start + i;
@@ -2921,6 +2974,7 @@ static void screen_wallet_select_render(void)
             start = status.wallet_count - 3;
         }
         if (start < 0) start = 0;
+        oled_set_scroll(start, 3, (int)status.wallet_count);
 
         for (int i = 0; i < 3 && (start + i) < status.wallet_count; i++) {
             int idx = start + i;
@@ -3347,6 +3401,51 @@ static void screen_mnemonic_entry_on_button(button_id_t btn)
     ui_invalidate();
 }
 
+#if LEEK_HAS_TOUCH || defined(LEEK_HOST_TEST)
+/* The touch hand-off (ui.h): the keyboard's word, committed whole. */
+bool ui_touch_seed_screen(char title[22])
+{
+    if (current_screen != SCREEN_MNEMONIC_ENTRY || entry_choosing_length) return false;
+    if (title) {
+        snprintf(title, 22, "Word %d/%d", entry.current_word + 1, entry.target_words);
+    }
+    return true;
+}
+
+void ui_touch_seed_word(const char *word)
+{
+    if (!ui_touch_seed_screen(NULL)) return;
+    entry_error[0] = '\0';
+    if (mnemonic_entry_commit_word(&entry, word) == MNEMONIC_ENTRY_ALL_DONE) {
+        mnemonic_entry_finish();
+    }
+    ui_invalidate();
+}
+
+void ui_touch_seed_back(void)
+{
+    if (!ui_touch_seed_screen(NULL)) return;
+    if (!mnemonic_entry_back(&entry)) {
+        entry_choosing_length = true;   /* as the knob's CANCEL on nothing */
+        mnemonic_entry_clear(&entry);
+        mnemonic_entry_reset(&entry, entry_length_choice);
+    } else {
+        /* The knob reopens the word minus a letter; the keyboard retypes it. */
+        while (entry.prefix_len > 0) mnemonic_entry_back(&entry);
+    }
+    ui_invalidate();
+}
+
+void ui_touch_seed_cancel(void)
+{
+    if (!ui_touch_seed_screen(NULL)) return;
+    entry_choosing_length = true;
+    mnemonic_entry_clear(&entry);
+    mnemonic_entry_reset(&entry, entry_length_choice);
+    ui_invalidate();
+}
+#endif
+
 /* ============================================================================
  * Settings Screen
  * ============================================================================ */
@@ -3452,6 +3551,7 @@ static void screen_settings_render(void)
         start = SETTINGS_ITEMS - 3;
     }
     if (start < 0) start = 0;
+    oled_set_scroll(start, 3, SETTINGS_ITEMS);
 
     for (int i = 0; i < 3 && (start + i) < SETTINGS_ITEMS; i++) {
         int item_idx = start + i;

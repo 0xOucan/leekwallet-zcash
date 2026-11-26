@@ -176,7 +176,7 @@ static void axp_poll(void)
 static TouchScreen snapshot(void)
 {
     const TouchScreen s = {.glyphs = oled_core_glyphs(), .qr_shown = screen == S_QR,
-                           .lock_key = BOARD_HAS_LOCK_KEY};
+                           .lock_icon = BOARD_LOCK_ICON};
     return s;
 }
 
