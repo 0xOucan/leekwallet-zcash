@@ -53,7 +53,7 @@
 #define KV_SECTOR_SIZE   4096u
 #define KV_PAGE_SIZE     256u
 #define KV_PAGES_PER_SEC (KV_SECTOR_SIZE / KV_PAGE_SIZE)
-#define KV_MAX_SECTORS   64u
+#define KV_MAX_SECTORS   16u   /* 64 KB; the index is 12 B x 15 pages per sector of RAM */
 #define KV_NAME_MAX      15u      /* ESP-IDF's NVS_KEY_NAME_MAX_SIZE - 1 */
 #define KV_REC_HDR_SIZE  52u
 /* A record fits one sector's 15 data pages, header and commit word included.

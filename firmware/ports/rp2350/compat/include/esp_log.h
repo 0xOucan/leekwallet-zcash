@@ -5,6 +5,10 @@
 #ifndef LEEK_COMPAT_ESP_LOG_H
 #define LEEK_COMPAT_ESP_LOG_H
 
+/* IDF's esp_log.h reaches <stdlib.h> through its own includes, and
+ * src/rand_esp32.c calls abort() on that alone. */
+#include <stdlib.h>
+
 typedef enum {
     ESP_LOG_NONE,
     ESP_LOG_ERROR,
