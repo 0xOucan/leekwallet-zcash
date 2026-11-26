@@ -48,13 +48,20 @@ int touch_ui_selected_page(const TouchScreen *s)
     return -1;
 }
 
-/* Row `page` as text: one character per glyph start, in column order. */
+/* Row `page` as text. oled-core records a glyph where each character starts
+ * and nothing for a space (oled_draw_char()), so the spaces come back from
+ * the gaps: every 6 empty columns after a character's own 6 are a space.
+ * Without this "X:LOCK  TURN  OK:SEL" read as "X:LOCKTURNOK:SEL". */
 static int row_text(const TouchScreen *s, int page, char *out, int cap)
 {
     int n = 0;
     const uint8_t *g = s->glyphs + (size_t)page * OLED_WIDTH;
+    int next = 0;   /* the column a character right after the last one starts at */
     for (int c = 0; c < OLED_WIDTH && n < cap - 1; c++) {
-        if (g[c]) out[n++] = (char)g[c];
+        if (!g[c]) continue;
+        for (int gap = c - next; gap >= 6 && n < cap - 1; gap -= 6) out[n++] = ' ';
+        if (n < cap - 1) out[n++] = (char)g[c];
+        next = c + 6;
     }
     out[n] = '\0';
     return n;
@@ -87,9 +94,16 @@ bool touch_ui_footer(const TouchScreen *s, char left[TOUCH_UI_LABEL_MAX + 1],
     /* "X:" must start a word: "BOX:3" is not a Back key. */
     const char *x = strstr(text, "X:");
     const bool has_x = x && (x == text || x[-1] == ' ');
-    const bool l = has_x && label_after(x, "X:", left);
-    const bool r = label_after(text, "OK:", right);
-    return l || r;
+    char lbuf[TOUCH_UI_LABEL_MAX + 1], rbuf[TOUCH_UI_LABEL_MAX + 1];
+    const bool l = has_x && label_after(x, "X:", lbuf);
+    const bool r = label_after(text, "OK:", rbuf);
+    if (!l && !r) return false;
+    /* Leave out what a touch makes redundant (see touch-ui.h). */
+    const bool show_l = l && !(s->lock_key && strcmp(lbuf, "LOCK") == 0);
+    const bool show_r = r && !(touch_ui_selected_page(s) >= 0 && !touch_ui_protected(s));
+    if (left && show_l) strcpy(left, lbuf);
+    if (right && show_r) strcpy(right, rbuf);
+    return true;
 }
 
 bool touch_ui_has_footer(const TouchScreen *s)

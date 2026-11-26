@@ -73,6 +73,9 @@
 #define LEEK_HAS_CAMERA         0   /* until the PIO capture is ported */
 #define LEEK_HAS_ZCASH          1
 #define LEEK_HAS_SDCARD         0   /* until the SD driver is ported */
+/* The PWR key (AXP2101) locks, like a phone's side key, so the main menu
+   draws no LOCK button. Reading it is still being brought up. */
+#define BOARD_HAS_LOCK_KEY      1
 #define LEEK_HAS_BLE            0   /* the RP2350 has no radio */
 #define LEEK_HAS_USB            1
 #define LEEK_VAULT_ON_SD        0

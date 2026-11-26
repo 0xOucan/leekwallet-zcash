@@ -289,6 +289,11 @@ static Layout layout_for(int width, int height)
     return l;
 }
 
+/* The text font, when the panel has one of its own (panel_color_set_font()). */
+static const PanelFont *text_font;
+
+void panel_color_set_font(const PanelFont *font) { text_font = font; }
+
 /* First panel column that resamples to frame column `c`. */
 static int col_x(int c, int width) { return (c * width + OLED_WIDTH - 1) / OLED_WIDTH; }
 
@@ -374,6 +379,28 @@ static void render_text(const PanelFrame *f, const PanelPalette *pal,
         /* Then every glyph again, crisp, over its own cell. */
         const uint8_t *g = f->glyphs + (size_t)page * OLED_WIDTH;
         const uint8_t *ro = f->roles + (size_t)page * OLED_WIDTH;
+        if (text_font) {
+            /* A font made for this panel: clear each character's cell (the
+               resampled 5x7 is under it) and draw the glyph centred in it. */
+            const int fy = (y - page * l.pitch) - (l.pitch - text_font->h) / 2;
+            for (int c = 0; c < OLED_WIDTH; c++) {
+                if (!g[c]) continue;
+                const uint16_t fg = role_color(pal, ro[c], page, selected);
+                const int cx0 = col_x(c, width);
+                int cx1 = col_x(c + 6 > OLED_WIDTH ? OLED_WIDTH : c + 6, width);
+                if (c + 6 > OLED_WIDTH) cx1 = width;
+                for (int x = cx0; x < cx1 && x < width; x++) row[x] = bg;
+                if (fy < 0 || fy >= text_font->h) continue;
+                const unsigned char *bits = panel_font_row(text_font, g[c], fy);
+                const int gx0 = cx0 + ((cx1 - cx0) - text_font->w) / 2;
+                for (int gx = 0; gx < text_font->w; gx++) {
+                    if (!((bits[gx >> 3] >> (7 - (gx & 7))) & 1)) continue;
+                    const int x = gx0 + gx;
+                    if (x >= 0 && x < width) row[x] = fg;
+                }
+            }
+            continue;
+        }
         for (int c = 0; c < OLED_WIDTH; c++) {
             if (!g[c]) continue;
             const uint8_t *cols = font_5x7_glyph((char)g[c]);

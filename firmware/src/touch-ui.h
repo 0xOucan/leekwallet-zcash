@@ -24,10 +24,16 @@
  *   - Swipe up or down: DOWN or UP, one step per row of travel, the way a
  *     list scrolls under a finger. On a value screen this is the knob.
  *   - Swipe right: CANCEL (back).
- *   - The hint row at the bottom is drawn as two buttons, labelled from the
- *     hint itself: "X:BACK  TURN  OK:SEL" gives BACK on the left (CANCEL)
- *     and SEL on the right (ACCEPT). A hint with no "OK:" (HINT_BACK) has no
- *     right button, and a tap there does nothing.
+ *   - The hint row at the bottom is drawn as buttons, labelled from the hint
+ *     itself: "X:REJECT  OK:SIGN" gives REJECT on the left (CANCEL) and SIGN
+ *     on the right (ACCEPT). A missing button's half does nothing. Buttons a
+ *     touch makes redundant are left out:
+ *       - OK on a list that is not protected: tapping the row opens it, so
+ *         "X:BACK  TURN  OK:SEL" on a menu shows BACK only;
+ *       - LOCK when the board has a lock key (TouchScreen.lock_key), the
+ *         way a phone locks from its side key.
+ *     So a plain menu shows BACK, or nothing at all on the main menu, and
+ *     both buttons appear only where a decision has to be confirmed.
  *
  * ---------------------------------------------------------------------------
  * Deliberate approvals
@@ -53,6 +59,7 @@
 typedef struct {
     const uint8_t *glyphs;   /* oled_core_glyphs(): [8][128], char at column, or 0 */
     bool qr_shown;           /* a QR code fills the panel: rows mean nothing */
+    bool lock_key;           /* the board locks from a hardware key, so no LOCK button */
 } TouchScreen;
 
 /** Panel geometry: the UI's eight rows spread over `height` panel rows. */
@@ -102,7 +109,9 @@ bool touch_ui_protected(const TouchScreen *s);
 /**
  * Row 7 as buttons: true if it is a hint line ("X:..." and/or "OK:..."),
  * with the labels copied out (upper case, "" for a button the hint does not
- * offer). Either pointer may be NULL.
+ * offer or that is left out, see "The gestures"). A hint line with both left
+ * out is still a hint line: true, drawn as an empty row. Either pointer may
+ * be NULL.
  */
 bool touch_ui_footer(const TouchScreen *s, char left[TOUCH_UI_LABEL_MAX + 1],
                      char right[TOUCH_UI_LABEL_MAX + 1]);

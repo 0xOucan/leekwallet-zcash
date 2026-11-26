@@ -51,6 +51,7 @@
 #include <stdint.h>
 
 #include "oled.h"
+#include "panel-font.h"
 #include "qrcode.h"
 
 /** 8-bit-per-channel colour to RGB565. */
@@ -113,6 +114,13 @@ int panel_color_qr_fill_side(uint8_t modules, int width, int height);
  *  it fits below the quiet zone at the code's own scale, else false. */
 bool panel_color_qr_caption_rows(const char *text, uint8_t modules, int width, int height,
                                  int *y0, int *rows);
+
+/**
+ * Draw text with `font` instead of the scaled 5x7 font, each character centred
+ * in its cell; NULL (the default) goes back to the 5x7. The cell must fit the
+ * font: a panel whose rows or columns are smaller keeps the 5x7.
+ */
+void panel_color_set_font(const PanelFont *font);
 
 /**
  * Render panel rows [y0, y0 + rows) of a width x height panel into `out`,

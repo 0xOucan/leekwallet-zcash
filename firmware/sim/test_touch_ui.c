@@ -10,16 +10,19 @@ static int failures = 0;
 
 static uint8_t glyphs[OLED_PAGES][OLED_WIDTH];
 
-/* Write text on a row the way oled-core records it: one char per 6 columns. */
+/* Write text on a row the way oled-core records it: one char per 6 columns,
+ * and nothing at all for a space (oled_draw_char() records no glyph). */
 static void row(int page, const char *text)
 {
     memset(glyphs[page], 0, OLED_WIDTH);
-    for (int i = 0; text[i] && i * 6 < OLED_WIDTH; i++) glyphs[page][i * 6] = (uint8_t)text[i];
+    for (int i = 0; text[i] && i * 6 < OLED_WIDTH; i++) {
+        if (text[i] != ' ') glyphs[page][i * 6] = (uint8_t)text[i];
+    }
 }
 
 static void clear(void) { memset(glyphs, 0, sizeof glyphs); }
 
-static TouchScreen screen(void) { TouchScreen s = {&glyphs[0][0], false}; return s; }
+static TouchScreen screen(void) { TouchScreen s = {.glyphs = &glyphs[0][0]}; return s; }
 
 /* 480x320: eight rows of 40 px. Row r's centre is y = 40r + 20. */
 #define Y(r) (40 * (r) + 20)
@@ -150,6 +153,16 @@ static void test_footer_buttons(void)
     CHECK(touch_ui_has_footer(&s));
     TouchEvents e = tap_at(&t, &s, 60, Y(7), &now);
     CHECK(e.n == 1 && e.ev[0] == BUTTON_CANCEL);
+    /* A menu has no OK button: its rows are tapped. */
+    e = tap_at(&t, &s, 420, Y(7), &now);
+    CHECK(e.n == 0);
+
+    /* A screen with no list keeps OK: it is the only way to accept. */
+    clear();
+    row(0, "Auto lock");
+    row(3, "5 min");
+    row(7, "X:BACK  TURN  OK:SAVE");
+    s = screen();
     e = tap_at(&t, &s, 420, Y(7), &now);
     CHECK(e.n == 1 && e.ev[0] == BUTTON_ACCEPT);
 }
@@ -164,8 +177,23 @@ static void test_footer_labels(void)
     menu(3);
     TouchScreen s = screen();
     CHECK(touch_ui_footer(&s, l, r));
-    CHECK(strcmp(l, "BACK") == 0 && strcmp(r, "SEL") == 0);
+    CHECK(strcmp(l, "BACK") == 0 && r[0] == 0);   /* a list: no OK */
 
+    row(7, "X:LOCK  TURN  OK:SEL");
+    s = screen();
+    CHECK(touch_ui_footer(&s, l, r));
+    CHECK(strcmp(l, "LOCK") == 0 && r[0] == 0);
+
+    /* With a lock key the main menu's row is empty, but still a hint row. */
+    s.lock_key = true;
+    CHECK(touch_ui_footer(&s, l, r));
+    CHECK(l[0] == 0 && r[0] == 0);
+    TouchEvents e = tap_at(&t, &s, 60, Y(7), &now);
+    CHECK(e.n == 0);
+    e = tap_at(&t, &s, 420, Y(7), &now);
+    CHECK(e.n == 0);
+
+    clear();
     row(7, "X:UNDO  TURN OK:SAVE");
     s = screen();
     CHECK(touch_ui_footer(&s, l, r));
@@ -176,12 +204,13 @@ static void test_footer_labels(void)
     s = screen();
     CHECK(touch_ui_footer(&s, l, r));
     CHECK(strcmp(l, "BACK") == 0 && r[0] == 0);
-    TouchEvents e = tap_at(&t, &s, 420, Y(7), &now);
+    e = tap_at(&t, &s, 420, Y(7), &now);
     CHECK(e.n == 0);
     e = tap_at(&t, &s, 60, Y(7), &now);
     CHECK(e.n == 1 && e.ev[0] == BUTTON_CANCEL);
 
     /* Not a hint line: an item on the last row is a row like any other. */
+    menu(3);
     row(7, "  Restore BOX:3");
     s = screen();
     CHECK(!touch_ui_footer(&s, l, r));
@@ -227,7 +256,7 @@ static void test_protected_screen(void)
         s = screen();
         CHECK(touch_ui_protected(&s));
     }
-    TouchScreen none = {NULL, false};
+    TouchScreen none = {.glyphs = NULL};
     CHECK(touch_ui_protected(&none));
 }
 
