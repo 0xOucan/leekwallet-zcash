@@ -20,3 +20,7 @@ zecz-data/
 
 # A release assembled by scripts/release-collect.sh: copies of published files.
 /release/
+
+# RP2350 port build output
+/firmware/ports/rp2350/host-test/build/
+/firmware/ports/rp2350/**/build/
