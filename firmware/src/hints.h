@@ -27,7 +27,7 @@
 
 #include "board.h"
 
-#if LEEK_HAS_ENCODER
+#if LEEK_HAS_ENCODER || LEEK_HAS_TOUCH /* touch-ui.c reads the "X:" and "OK:" labels */
 
 /* PIN pads: turn picks a digit (or OK), Cancel deletes one, press enters it.
  * Also the seed-word keyboard outside a block. */

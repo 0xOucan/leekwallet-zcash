@@ -28,13 +28,16 @@ static int has_word(const char *s, const char *w)
 
 int main(void)
 {
-    printf("== test_hints (%s)\n", LEEK_HAS_ENCODER ? "knob + Cancel" : "four buttons");
+    printf("== test_hints (%s)\n", LEEK_HAS_TOUCH ? "touch" :
+                                   LEEK_HAS_ENCODER ? "knob + Cancel" : "four buttons");
     for (size_t i = 0; i < sizeof hints / sizeof hints[0]; i++) {
         CHECK(strlen(hints[i].text) <= 21, "%s is %zu wide: \"%s\"",
               hints[i].name, strlen(hints[i].text), hints[i].text);
     }
 
-#if LEEK_HAS_ENCODER
+#if LEEK_HAS_ENCODER || LEEK_HAS_TOUCH
+    /* Touch reuses the knob's words: touch-ui.c turns "X:" and "OK:" into
+       the footer's buttons, so the same rules keep those labels honest. */
     static const char *const absent[] = { "UP", "DN", "DOWN", "BCK", "K1", "K2",
                                           "K3", "K4", "MIX MIX", "UP/DN", "^v", "+1", "key" };
     for (size_t i = 0; i < sizeof hints / sizeof hints[0]; i++) {

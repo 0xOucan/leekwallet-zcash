@@ -52,7 +52,8 @@
  * by the build.
  *
  * `platformio.ini` passes exactly one of `-DLEEK_BOARD_S3`,
- * `-DLEEK_BOARD_PIXIE` or `-DLEEK_BOARD_S3CAM`. A build that passes none falls
+ * `-DLEEK_BOARD_PIXIE` or `-DLEEK_BOARD_S3CAM`; the RP2350 port's CMake
+ * passes `-DLEEK_BOARD_RP2350T`. A build that passes none falls
  * back to the old behaviour - C3 means Pixie, anything else means the
  * reference board - so an out-of-tree build that predates this change keeps
  * working and produces the same image. A build that passes two is a mistake
@@ -65,7 +66,7 @@
 #include "driver/gpio.h"
 
 #if !defined(LEEK_BOARD_S3) && !defined(LEEK_BOARD_PIXIE) && \
-    !defined(LEEK_BOARD_S3CAM)
+    !defined(LEEK_BOARD_S3CAM) && !defined(LEEK_BOARD_RP2350T)
 #  if defined(CONFIG_IDF_TARGET_ESP32C3)
 #    define LEEK_BOARD_PIXIE 1
 #  else
@@ -89,9 +90,12 @@
 #ifndef LEEK_BOARD_S3CAM
 #  define LEEK_BOARD_S3CAM 0
 #endif
+#ifndef LEEK_BOARD_RP2350T
+#  define LEEK_BOARD_RP2350T 0
+#endif
 
-#if (LEEK_BOARD_S3 + LEEK_BOARD_PIXIE + LEEK_BOARD_S3CAM) != 1
-#  error "Define exactly one of LEEK_BOARD_S3, LEEK_BOARD_PIXIE, LEEK_BOARD_S3CAM as 1"
+#if (LEEK_BOARD_S3 + LEEK_BOARD_PIXIE + LEEK_BOARD_S3CAM + LEEK_BOARD_RP2350T) != 1
+#  error "Define exactly one of LEEK_BOARD_S3, LEEK_BOARD_PIXIE, LEEK_BOARD_S3CAM, LEEK_BOARD_RP2350T as 1"
 #endif
 
 /*
@@ -108,6 +112,7 @@
 #define LEEK_DISPLAY_SSD1306    1   /* 128x64 OLED, I2C */
 #define LEEK_DISPLAY_SH1107     2   /* 128x128 OLED, I2C */
 #define LEEK_DISPLAY_ST7789     3   /* 240x240 colour TFT, SPI */
+#define LEEK_DISPLAY_ST7796     4   /* 480x320 colour TFT, SPI (RP2350 touch board) */
 
 /*
  * Input. Both end as the same four events (button.h): UP, DOWN, CANCEL, OK.
@@ -118,6 +123,8 @@
  */
 #define LEEK_INPUT_BUTTONS4     1
 #define LEEK_INPUT_KNOB         2
+/* A touch panel: touch-ui.c turns taps and swipes into the same four events. */
+#define LEEK_INPUT_TOUCH        3
 
 /*
  * Secure element. A hook, not a driver: main.c asks se_probe() (se.h) once at
@@ -140,6 +147,8 @@
 #  define LEEK_BOARD_FILE "boards/s3.h"
 #elif LEEK_BOARD_S3CAM
 #  define LEEK_BOARD_FILE "boards/s3cam.h"
+#elif LEEK_BOARD_RP2350T
+#  define LEEK_BOARD_FILE "boards/rp2350t.h"
 #else
 #  error "No board matched; see the LEEK_BOARD_* guard above"
 #endif
@@ -188,7 +197,8 @@
  */
 #define BOARD_HAS_I2C_PANEL     (LEEK_DISPLAY == LEEK_DISPLAY_SSD1306 || \
                                  LEEK_DISPLAY == LEEK_DISPLAY_SH1107)
-#define BOARD_HAS_SPI_PANEL     (LEEK_DISPLAY == LEEK_DISPLAY_ST7789)
+#define BOARD_HAS_SPI_PANEL     (LEEK_DISPLAY == LEEK_DISPLAY_ST7789 || \
+                                 LEEK_DISPLAY == LEEK_DISPLAY_ST7796)
 #ifndef BOARD_PANEL_SH1107
 #  define BOARD_PANEL_SH1107    (LEEK_DISPLAY == LEEK_DISPLAY_SH1107)
 #endif
@@ -196,6 +206,7 @@
 #  error "BOARD_PANEL_SH1107 disagrees with LEEK_DISPLAY; name the panel once"
 #endif
 #define LEEK_HAS_ENCODER        (LEEK_INPUT == LEEK_INPUT_KNOB)
+#define LEEK_HAS_TOUCH          (LEEK_INPUT == LEEK_INPUT_TOUCH)
 #define LEEK_HAS_SE             (LEEK_SE != LEEK_SE_NONE)
 
 /* Component options, each with the value that matches the shipped hardware. */

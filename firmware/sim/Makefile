@@ -772,3 +772,16 @@ clean:
 	rm -rf $(BUILD)
 
 .PHONY: all test asan fuzz conformance clean zdev splash-frames screens
+
+# Touch input for the knob-driven UI (the RP2350 touch board): taps on rows,
+# swipes, the Back/OK footer, and the guard on approval screens.
+TESTS += test_touch_ui
+all: $(BUILD)/test_touch_ui
+$(BUILD)/test_touch_ui: test_touch_ui.c ../src/touch-ui.c ../src/touch-ui.h | $(BUILD)
+	$(CC) $(CFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=all -DLEEK_HOST_TEST -o $@ $(filter %.c,$^)
+
+# The footer hints on the touch board: the knob's words, read as buttons.
+TESTS += test_hints_touch
+all: $(BUILD)/test_hints_touch
+$(BUILD)/test_hints_touch: test_hints.c ../src/hints.h ../src/board.h ../src/boards/rp2350t.h | $(BUILD)
+	$(CC) $(CFLAGS) -DLEEK_BOARD_RP2350T -o $@ $(filter %.c,$^)
