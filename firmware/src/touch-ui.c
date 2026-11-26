@@ -191,8 +191,7 @@ static void tap(TouchUi *t, const TouchScreen *s, int x, int y, TouchEvents *out
 static void swipe(TouchUi *t, int dx, int dy, TouchEvents *out)
 {
     if (abs(dx) > abs(dy)) {
-        if (dx > 0) push(out, BUTTON_CANCEL);   /* right: back */
-        return;                                 /* left: nothing, never OK */
+        return;   /* sideways: nothing; back and OK are buttons (touch-ui.h) */
     }
     /* Finger up moves the list up, so the selection moves down. */
     int steps = abs(dy) / pitch(t);

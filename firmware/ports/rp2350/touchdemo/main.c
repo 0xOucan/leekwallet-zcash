@@ -161,8 +161,8 @@ static void draw(void)
             title("About");
             oled_draw_string(2, 0, "RP2350 Touch 3.5");
             oled_draw_string(3, 0, "Touch demo build");
-            oled_draw_string(4, 0, "Tap rows, swipe,");
-            oled_draw_string(5, 0, "swipe right = back");
+            oled_draw_string(4, 0, "Tap rows; BACK and");
+            oled_draw_string(5, 0, "OK are buttons");
             oled_draw_string(7, 0, "X:BACK");
             break;
         case S_LOCK_HOLD:

@@ -23,7 +23,9 @@
  *     the row that is already selected opens it.
  *   - Swipe up or down: DOWN or UP, one step per row of travel, the way a
  *     list scrolls under a finger. On a value screen this is the knob.
- *   - Swipe right: CANCEL (back).
+ *   - No sideways swipe does anything: going back is the BACK button, going
+ *     forward a row or the OK button, never a gesture a sleeve can make
+ *     (the user's decision, 2026-11-26).
  *   - The hint row at the bottom is drawn as buttons, labelled from the hint
  *     itself: "X:REJECT  OK:SIGN" gives REJECT on the left (CANCEL) and SIGN
  *     on the right (ACCEPT). A missing button's half does nothing. Buttons a

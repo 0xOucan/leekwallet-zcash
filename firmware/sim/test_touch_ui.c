@@ -296,8 +296,8 @@ static void test_swipes(void)
     e = drag(&t, &s, 240, 100, 240, 150, &now);               /* down 50 px */
     CHECK(e.n == 1 && e.ev[0] == BUTTON_UP);
 
-    e = drag(&t, &s, 100, 160, 300, 170, &now);               /* right */
-    CHECK(e.n == 1 && e.ev[0] == BUTTON_CANCEL);
+    e = drag(&t, &s, 100, 160, 300, 170, &now);               /* right: not back */
+    CHECK(e.n == 0);
 
     e = drag(&t, &s, 300, 160, 100, 170, &now);               /* left: never OK */
     CHECK(e.n == 0);
