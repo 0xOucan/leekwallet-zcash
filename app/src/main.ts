@@ -855,10 +855,12 @@ async function findDevice(kind: LinkKind, remembered: RememberedBoard | null = n
      * silently taking the first - the same rule the BLE branch follows. It is
      * not hypothetical on a phone: a USB-C dock or a second dev board is a
      * whole extra Espressif device on the bus, and the user should know a
-     * choice was made for them before they approve a signature on it. */
+     * choice was made for them before they approve a signature on it. The
+     * RP2350 board alone shows two: its protocol port, which sorts first
+     * (transport-serial), and its log port. */
     const candidates = ports.filter((p) => p.likely_device);
     if (candidates.length > 1) {
-      log(`${candidates.length} Espressif devices attached; using ${port.name}`);
+      log(`${candidates.length} board ports attached (an RP2350 board has two, the wallet and its log); using ${port.name}`);
     } else if (!port.likely_device) {
       /* Worth naming precisely, because the usual cause is a cable in the
        * wrong socket rather than a missing board. An ESP32-S3 dev board has
@@ -869,7 +871,7 @@ async function findDevice(kind: LinkKind, remembered: RememberedBoard | null = n
        * there is no driver listening, and no Link setting changes that.
        * Saying "no Espressif device" alone sent a user hunting through the
        * device's Bluetooth settings for an hour. */
-      log(`no Espressif device among ${ports.length} port(s); trying ${port.name} anyway`);
+      log(`no LeekWallet board (ESP32-S3 or RP2350) among ${ports.length} port(s); trying ${port.name} anyway`);
       log(`${port.name} is a USB-UART bridge, not the board's native USB.`);
       log(`If this is an ESP32-S3, move the cable to its other USB-C socket —`);
       log(`the one that enumerates as "Espressif USB JTAG/serial debug unit".`);
