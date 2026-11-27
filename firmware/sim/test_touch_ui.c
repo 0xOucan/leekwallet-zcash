@@ -248,6 +248,132 @@ static void test_footer_labels(void)
     CHECK(e.n == 4);   /* selection 3 -> 7 */
 }
 
+/* Screens that are turned, not tapped: the footer's step arrows. */
+static void test_stepper(void)
+{
+    TouchUi t;
+    touch_ui_init(&t, 480, 320);
+    int64_t now = 1000000;
+    char l[TOUCH_UI_LABEL_MAX + 1], r[TOUCH_UI_LABEL_MAX + 1];
+
+    /* The dice: a value, no list. Left BACK went to the "<". */
+    clear();
+    row(0, "Dice");
+    row(3, "Face: 4");
+    row(7, "X:BACK  TURN OK:ROLL");
+    TouchScreen s = screen();
+    CHECK(touch_ui_stepper(&s));
+    CHECK(touch_ui_footer_zone(&s, 480, 100) == TOUCH_ZONE_LEFT);
+    CHECK(touch_ui_footer_zone(&s, 480, 200) == TOUCH_ZONE_UP);
+    CHECK(touch_ui_footer_zone(&s, 480, 280) == TOUCH_ZONE_DOWN);
+    CHECK(touch_ui_footer_zone(&s, 480, 400) == TOUCH_ZONE_RIGHT);
+    TouchEvents e = tap_at(&t, &s, 200, Y(7), &now);
+    CHECK(e.n == 1 && e.ev[0] == BUTTON_UP);
+    e = tap_at(&t, &s, 280, Y(7), &now);
+    CHECK(e.n == 1 && e.ev[0] == BUTTON_DOWN);
+    e = tap_at(&t, &s, 400, Y(7), &now);
+    CHECK(e.n == 1 && e.ev[0] == BUTTON_ACCEPT);
+    e = tap_at(&t, &s, 100, Y(7), &now);
+    CHECK(e.n == 0);   /* no left button: BACK is the arrow */
+
+    /* "TURN:MIX" counts too; a list with TURN does not (rows are tapped). */
+    row(7, "X:BACK TURN:MIX OK:GO");
+    s = screen();
+    CHECK(touch_ui_stepper(&s));
+    menu(3);
+    s = screen();
+    CHECK(!touch_ui_stepper(&s));
+    CHECK(touch_ui_footer_zone(&s, 480, 280) == TOUCH_ZONE_RIGHT);
+    /* No TURN, no arrows. */
+    clear();
+    row(7, "X:NO          OK:YES");
+    s = screen();
+    CHECK(!touch_ui_stepper(&s));
+
+    /* A protected review with pages: the arrows tap, and only the narrow
+       right button is held. */
+    clear();
+    row(0, "Sign this send?");
+    row(3, "To utest1...");
+    row(7, "X:REJECT TURN OK:NEXT");
+    s = screen();
+    CHECK(touch_ui_stepper(&s) && touch_ui_hold_button(&s));
+    e = tap_at(&t, &s, 280, Y(7), &now);
+    CHECK(e.n == 1 && e.ev[0] == BUTTON_DOWN);
+    e = hold_at(&t, &s, 280, Y(7), TOUCH_UI_HOLD_US + 100000, &now);
+    CHECK(e.n == 0);   /* the down arrow is not the OK button */
+    e = hold_at(&t, &s, 420, Y(7), TOUCH_UI_HOLD_US + 100000, &now);
+    CHECK(e.n == 1 && e.ev[0] == BUTTON_ACCEPT);
+    e = tap_at(&t, &s, 60, Y(7), &now);
+    CHECK(e.n == 1 && e.ev[0] == BUTTON_CANCEL);   /* REJECT */
+
+    /* A bare "OK" word is the right button (the Temp Seed warning). */
+    clear();
+    row(0, "Temporary seed");
+    row(7, "X:BACK TURN:more   OK");
+    s = screen();
+    CHECK(touch_ui_footer(&s, l, r) && strcmp(r, "OK") == 0 && l[0] == 0);
+    e = tap_at(&t, &s, 420, Y(7), &now);
+    CHECK(e.n == 1 && e.ev[0] == BUTTON_ACCEPT);
+    row(7, "                   OK");
+    s = screen();
+    CHECK(touch_ui_footer(&s, l, r) && strcmp(r, "OK") == 0);
+    row(7, "X:RETRY            OK");
+    s = screen();
+    CHECK(touch_ui_footer(&s, l, r) && strcmp(l, "RETRY") == 0 && strcmp(r, "OK") == 0);
+    /* "OK" inside a word is not one. */
+    row(7, "X:BACK  BOOKS");
+    s = screen();
+    CHECK(touch_ui_footer(&s, l, r) && r[0] == 0);
+}
+
+#include "board.h"
+#if LEEK_HAS_TOUCH
+#include "hints.h"
+
+/* Every hint the touch firmware can put on row 7 (hints.h), on a screen
+ * with no list: each key it names must be on the glass. X: is a left button
+ * or the "<", OK a right button, TURN the step arrows. Prose rows are not
+ * footers and are skipped. */
+static void check_hint(const char *name, const char *hint)
+{
+    static const char *const prose[] = {"HINT_CREATE_LENGTH", "HINT_ENTROPY_ITEM",
+                                        "HINT_ENTROPY_EVENTS", "HINT_PRESS_ANY",
+                                        "HINT_KEEP_HOLDING"};
+    for (size_t i = 0; i < sizeof prose / sizeof prose[0]; i++)
+        if (strcmp(name, prose[i]) == 0) {
+            CHECK(strstr(hint, "knob") == NULL && strstr(hint, "Turn") == NULL &&
+                  strstr(hint, "Push") == NULL);
+            return;
+        }
+    clear();
+    row(0, "Screen");
+    row(3, "value");
+    row(7, hint);
+    TouchScreen s = screen();
+    s.lock_icon = true;
+    char l[TOUCH_UI_LABEL_MAX + 1], r[TOUCH_UI_LABEL_MAX + 1];
+    const bool f = touch_ui_footer(&s, l, r);
+    const bool back = touch_ui_back_arrow(&s);
+    const bool step = touch_ui_stepper(&s);
+    const bool wants_x = strstr(hint, "X:") != NULL;
+    const bool wants_ok = strstr(hint, "OK") != NULL;
+    const bool wants_turn = strstr(hint, "TURN") != NULL;
+    const bool ok = f && (!wants_x || l[0] || back || strstr(hint, "X:LOCK")) &&
+                    (!wants_ok || r[0]) && (!wants_turn || step);
+    if (!ok) printf("  %s \"%s\": left \"%s\" right \"%s\" back %d step %d\n", name, hint, l,
+                    r, back, step);
+    CHECK(ok);
+}
+
+static void test_every_touch_hint(void)
+{
+#define CHECK_HINT(h) check_hint(#h, h);
+    HINT_FOR_EACH(CHECK_HINT)
+#undef CHECK_HINT
+}
+#endif
+
 static void test_protected_screen(void)
 {
     TouchUi t;
@@ -647,6 +773,10 @@ int main(void)
     test_pending_tap_dropped();
     test_footer_buttons();
     test_footer_labels();
+    test_stepper();
+#if LEEK_HAS_TOUCH
+    test_every_touch_hint();
+#endif
     test_protected_screen();
     test_swipes();
     test_noise();

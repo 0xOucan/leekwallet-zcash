@@ -778,7 +778,7 @@ clean:
 TESTS += test_touch_ui
 all: $(BUILD)/test_touch_ui
 $(BUILD)/test_touch_ui: test_touch_ui.c ../src/touch-ui.c ../src/touch-ui.h ../src/lock-hold.h | $(BUILD)
-	$(CC) $(CFLAGS) -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -DLEEK_HOST_TEST -o $@ $(filter %.c,$^)
+	$(CC) $(CFLAGS) -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -DLEEK_HOST_TEST -DLEEK_BOARD_RP2350T=1 -o $@ $(filter %.c,$^)
 
 # The footer hints on the touch board: the knob's words, read as buttons.
 TESTS += test_hints_touch

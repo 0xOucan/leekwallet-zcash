@@ -96,7 +96,18 @@ bool touch_ui_footer(const TouchScreen *s, char left[TOUCH_UI_LABEL_MAX + 1],
     const bool has_x = x && (x == text || x[-1] == ' ');
     char lbuf[TOUCH_UI_LABEL_MAX + 1], rbuf[TOUCH_UI_LABEL_MAX + 1];
     const bool l = has_x && label_after(x, "X:", lbuf);
-    const bool r = label_after(text, "OK:", rbuf);
+    bool r = label_after(text, "OK:", rbuf);
+    if (!r) {
+        /* A bare "OK" word ("X:BACK TURN:more   OK"): the knob's press, with
+           nothing more to say. Still the right button. */
+        for (const char *o = strstr(text, "OK"); o; o = strstr(o + 1, "OK")) {
+            if ((o == text || o[-1] == ' ') && (o[2] == '\0' || o[2] == ' ')) {
+                strcpy(rbuf, "OK");
+                r = true;
+                break;
+            }
+        }
+    }
     if (!l && !r) return false;
     /* Leave out what a touch makes redundant (see touch-ui.h). */
     const bool show_l = l && !(s->lock_icon && strcmp(lbuf, "LOCK") == 0) &&
@@ -110,6 +121,29 @@ bool touch_ui_footer(const TouchScreen *s, char left[TOUCH_UI_LABEL_MAX + 1],
 bool touch_ui_has_footer(const TouchScreen *s)
 {
     return touch_ui_footer(s, NULL, NULL);
+}
+
+bool touch_ui_stepper(const TouchScreen *s)
+{
+    if (!s->glyphs || s->qr_shown || touch_ui_selected_page(s) >= 0) return false;
+    if (!touch_ui_footer(s, NULL, NULL)) return false;
+    char text[OLED_CHARS_PER_LINE + 2];
+    row_text(s, OLED_PAGES - 1, text, sizeof text);
+    for (const char *p = strstr(text, "TURN"); p; p = strstr(p + 1, "TURN")) {
+        if (p == text || p[-1] == ' ') return true;
+    }
+    return false;
+}
+
+int touch_ui_footer_zone(const TouchScreen *s, int width, int x)
+{
+    if (touch_ui_stepper(s)) {
+        if (x < width / 3) return TOUCH_ZONE_LEFT;
+        if (x < width / 2) return TOUCH_ZONE_UP;
+        if (x < width * 2 / 3) return TOUCH_ZONE_DOWN;
+        return TOUCH_ZONE_RIGHT;
+    }
+    return x < width / 2 ? TOUCH_ZONE_LEFT : TOUCH_ZONE_RIGHT;
 }
 
 bool touch_ui_back_arrow(const TouchScreen *s)
@@ -182,10 +216,21 @@ static void tap(TouchUi *t, const TouchScreen *s, int x, int y, TouchEvents *out
     const int page = touch_ui_page_at(t, y);
     char left[TOUCH_UI_LABEL_MAX + 1], right[TOUCH_UI_LABEL_MAX + 1];
     if (page == OLED_PAGES - 1 && touch_ui_footer(s, left, right)) {
-        if (x < w / 2) {
+        switch (touch_ui_footer_zone(s, w, x)) {
+        case TOUCH_ZONE_LEFT:
             if (left[0]) push(out, BUTTON_CANCEL);
-        } else if (right[0] && !touch_ui_protected(s)) {
-            push(out, BUTTON_ACCEPT);   /* a protected OK is held instead */
+            break;
+        case TOUCH_ZONE_UP:
+            push(out, BUTTON_UP);     /* the knob turned back */
+            break;
+        case TOUCH_ZONE_DOWN:
+            push(out, BUTTON_DOWN);   /* the knob turned on */
+            break;
+        default:
+            if (right[0] && !touch_ui_protected(s)) {
+                push(out, BUTTON_ACCEPT);   /* a protected OK is held instead */
+            }
+            break;
         }
         return;
     }
@@ -218,7 +263,7 @@ static void swipe(TouchUi *t, int dx, int dy, TouchEvents *out)
 static bool on_hold_button(const TouchUi *t, int x, int y)
 {
     return touch_ui_page_at(t, y) == OLED_PAGES - 1 && y < t->panel.height + TOUCH_UI_TAP_SLOP &&
-           x >= t->panel.width / 2 && x < t->panel.width + TOUCH_UI_TAP_SLOP;
+           x >= t->hold_x0 && x < t->panel.width + TOUCH_UI_TAP_SLOP;
 }
 
 static bool on_lock_icon(const TouchUi *t, int x, int y)
@@ -296,6 +341,8 @@ void touch_ui_sample(TouchUi *t, const TouchScreen *s, bool pressed, int x, int 
             t->hold_target = TOUCH_HOLD_NONE;
             /* Too soon after a screen change: meant for the last one. */
             t->ignore = t->have_screen && now_us - t->screen_at < TOUCH_UI_SETTLE_US;
+            /* The OK button's left edge: narrower beside the step arrows. */
+            t->hold_x0 = touch_ui_stepper(s) ? t->panel.width * 2 / 3 : t->panel.width / 2;
             if (!t->ignore && !s->qr_shown) {
                 if (on_lock_icon(t, x, y) && y >= 0 && x < t->panel.width && touch_ui_lock_icon(s)) {
                     t->hold_target = TOUCH_HOLD_LOCK;

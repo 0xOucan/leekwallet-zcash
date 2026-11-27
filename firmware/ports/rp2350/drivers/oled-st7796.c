@@ -509,6 +509,20 @@ static void draw_button(const Band *b, const Button *btn, int permille)
     text_in(b, x, y, w, h, btn->label, btn->primary ? wire.select_fg : wire.fg[OLED_ROLE_ACCENT]);
 }
 
+/* A step button (touch_ui_stepper()): the knob turned back (up) or on
+ * (down), a filled triangle on a plain button's face. */
+static void draw_step(const Band *b, int x0, int x1, bool up)
+{
+    const int y = BTN_TOP, w = x1 - x0, h = BTN_BOTTOM - BTN_TOP;
+    fill(b, x0, y, w, h, lw.face);
+    frame(b, x0, y, w, h, 1, lw.edge);
+    const int cx = x0 + w / 2, cy = y + h / 2, half = 12;
+    for (int i = 0; i <= half; i++) {
+        const int row = up ? cy - half / 2 + i : cy + half / 2 - i;
+        fill(b, cx - i, row, 2 * i + 1, 1, wire.fg[OLED_ROLE_ACCENT]);
+    }
+}
+
 /* The scrollbar: a 4-px track on the right edge between the title and the
  * footer, the thumb visible/total of it at top/total. */
 #define SCROLL_X  (W - 5)
@@ -579,9 +593,13 @@ static esp_err_t flush_rows(int y0, int y1)
     char left[TOUCH_UI_LABEL_MAX + 1], right[TOUCH_UI_LABEL_MAX + 1];
     const bool footer = touch_ui_footer(&ts, left, right);
     const bool hold_ok = footer && touch_ui_hold_button(&ts);
+    /* With step arrows the footer is in four, as touch_ui_footer_zone()
+       splits it: left, up, down, right. */
+    const bool step = footer && touch_ui_stepper(&ts);
+    const int split_l = step ? W / 3 : W / 2, split_r = step ? W * 2 / 3 : W / 2;
     const Button btn[2] = {
-        {BTN_GAP, W / 2 - BTN_GAP / 2, left, false, false},
-        {W / 2 + BTN_GAP / 2, W - BTN_GAP, right, true, hold_ok},
+        {BTN_GAP, split_l - BTN_GAP / 2, left, false, false},
+        {split_r + BTN_GAP / 2, W - BTN_GAP, right, true, hold_ok},
     };
     /* The padlock while it is offered, and under the finger holding it
      * even once the lock screen has replaced the menu. */
@@ -606,6 +624,10 @@ static esp_err_t flush_rows(int y0, int y1)
             fill(&b, 0, FOOT_Y0, W, H - FOOT_Y0, wire.bg);
             draw_button(&b, &btn[0], 0);
             draw_button(&b, &btn[1], hold_target == TOUCH_HOLD_OK ? hold_permille : 0);
+            if (step) {
+                draw_step(&b, W / 3 + BTN_GAP / 2, W / 2 - BTN_GAP / 2, true);
+                draw_step(&b, W / 2 + BTN_GAP / 2, W * 2 / 3 - BTN_GAP / 2, false);
+            }
         }
         if (lock) draw_lock(&b, hold_target == TOUCH_HOLD_LOCK ? hold_permille : 0, spark);
         if (lock_hold >= 0) draw_lock_hold(&b, lock_hold);

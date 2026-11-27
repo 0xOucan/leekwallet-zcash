@@ -265,6 +265,22 @@ int main(int argc, char **argv)
     oled_st7796_draw_scan_key(&sv, SCAN_KEY_ROTATE);
     save("14-scan-mirrored");
 
+    /* Turned screens on glass: the step arrows between the footer's keys. */
+    oled_clear();
+    oled_draw_string(0, 0, "Review 2/4");
+    oled_draw_string(2, 0, "To   utest1qz...k8f3");
+    oled_draw_string(3, 0, "Amt  0.0010 TAZ");
+    oled_draw_string(7, 0, "X:REJECT TURN OK:NEXT");
+    oled_flush();
+    save("20-review-pages");
+    oled_clear();
+    oled_draw_string(0, 0, "Temporary seed");
+    oled_draw_string(2, 0, "Used for this session");
+    oled_draw_string(3, 0, "only. Never stored.");
+    oled_draw_string(7, 0, "X:BACK TURN:more   OK");
+    oled_flush();
+    save("21-temp-seed");
+
     /* The phone-style lists. */
     {
         TouchList l;

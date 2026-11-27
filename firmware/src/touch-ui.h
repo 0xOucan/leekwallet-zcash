@@ -140,6 +140,7 @@ typedef struct {
     bool hold_live;        /* still on the button, not yet fired */
     bool hold_fired;
     bool lock_handed_off;  /* the lock screen has appeared under this hold */
+    int hold_x0;           /* the held OK button's left edge, this gesture */
     int64_t hold_t0;
 } TouchUi;
 
@@ -182,6 +183,20 @@ bool touch_ui_hold_button(const TouchScreen *s);
  * NO, DENY, DEL, PREV, UNDO) stay buttons: they are part of a decision.
  */
 bool touch_ui_back_arrow(const TouchScreen *s);
+
+/**
+ * True if the screen is turned, not tapped: its hint offers TURN and no row
+ * is selected (a value, a page, a die). Then the footer has two step
+ * buttons between its left and right ones, up (the knob turned back,
+ * BUTTON_UP) and down (turned on, BUTTON_DOWN), so nothing needs a swipe
+ * nobody knows to make. On a list, rows are tapped instead.
+ */
+bool touch_ui_stepper(const TouchScreen *s);
+
+/** Footer zones, left to right. Without the stepper: LEFT and RIGHT, half
+ *  each; with it: LEFT [0, w/3), UP [w/3, w/2), DOWN [w/2, 2w/3), RIGHT. */
+enum { TOUCH_ZONE_LEFT, TOUCH_ZONE_UP, TOUCH_ZONE_DOWN, TOUCH_ZONE_RIGHT };
+int touch_ui_footer_zone(const TouchScreen *s, int width, int x);
 
 /** True if the padlock is drawn in the title row (see "The gestures"). */
 bool touch_ui_lock_icon(const TouchScreen *s);

@@ -48,8 +48,14 @@
 /* Lock confirmation, after the hold. */
 #define HINT_LOCK_CONFIRM     "X:BACK       OK:LOCK"
 /* New wallet: turn toggles 12/24, press goes to the entropy screen. */
+#if LEEK_HAS_TOUCH
+/* Touch: the step arrows toggle it (touch_ui_stepper() needs the TURN). */
+#define HINT_CREATE           "X:BACK  TURN  OK:GEN"
+#define HINT_CREATE_LENGTH    "Arrows: 12/24"
+#else
 #define HINT_CREATE           "X:BACK        OK:GEN"
 #define HINT_CREATE_LENGTH    "TURN: 12/24"
+#endif
 /* Seed phrase pages. Cancel and turning back go a page back (off the first
  * page, back to the wallet); press and turning on go a page on, and off the
  * last page into the verification. */
@@ -80,8 +86,13 @@
 #define HINT_DICE             "X:BACK  TURN OK:ROLL"
 #define HINT_MIX_READY        "X:BACK TURN:MIX OK:GO"
 #define HINT_MIX_WAIT         "X:BACK TURN:MIX"
+#if LEEK_HAS_TOUCH
+#define HINT_ENTROPY_ITEM     "Tap the arrows"
+#define HINT_ENTROPY_EVENTS   "taps"
+#else
 #define HINT_ENTROPY_ITEM     "Turn the knob"
 #define HINT_ENTROPY_EVENTS   "turns"
+#endif
 /* Wipe: anything but the press aborts. */
 #define HINT_WIPE             "X:BACK       OK:WIPE"
 /* Verification passed: any input continues. */
@@ -108,7 +119,11 @@
 /* Check address's result: pages of the address, OK scans the next one. */
 #define HINT_CHECK_ADDR       "X:BACK  TURN  OK:SCAN"
 /* Prose rows, not footers. */
+#if LEEK_HAS_TOUCH
+#define HINT_PRESS_ANY        "Tap to start"
+#else
 #define HINT_PRESS_ANY        "Push the knob"
+#endif
 #if LEEK_HAS_TOUCH
 #define HINT_KEEP_HOLDING     "Keep holding"      /* the finger is on the padlock */
 #else
