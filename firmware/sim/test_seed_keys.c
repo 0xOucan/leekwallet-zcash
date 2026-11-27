@@ -95,7 +95,9 @@ static void test_suggestions(void)
     /* "ab": abandon ability able about above absent absorb abstract absurd
      * abuse: too many to offer. */
     seed_keys_reset(&k);
+    CHECK(strcmp(seed_keys_key_label(&k, SEED_KEY_DEL), "BACK") == 0);
     type(&k, "ab");
+    CHECK(strcmp(seed_keys_key_label(&k, SEED_KEY_DEL), "DEL") == 0);
     CHECK(k.nsugg == 0);
     CHECK(!seed_keys_key_enabled(&k, SEED_KEY_SUGG0));
     CHECK(seed_keys_press(&k, SEED_KEY_SUGG0, &w) == SEED_KEYS_NONE);

@@ -13,7 +13,7 @@
  *     is always offered first, which is how "add" is reachable at all next
  *     to "addict" and "address". BIP-39 words are unique by their first four
  *     letters, so four letters always leave one word, offered on its own.
- *   - DEL removes a letter; on an empty prefix it says so (SEED_KEYS_BACK),
+ *   - DEL removes a letter; on an empty prefix it is labelled BACK and says so (SEED_KEYS_BACK),
  *     so the caller can step back to the previous word. CANCEL wipes and
  *     leaves.
  *
