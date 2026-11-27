@@ -24,4 +24,15 @@ void st7796_write_rows(uint16_t y, uint16_t rows, const uint16_t *px)
     fake_st7796_rows_written += rows;
 }
 
+void st7796_write_rect(uint16_t x, uint16_t y, uint16_t w, uint16_t h, const uint16_t *px)
+{
+    for (unsigned r = 0; r < h && y + r < ST7796_HEIGHT; r++) {
+        for (unsigned c = 0; c < w && x + c < ST7796_WIDTH; c++) {
+            const uint16_t v = px[r * w + c];
+            fake_st7796_fb[y + r][x + c] = (uint16_t)((v >> 8) | (v << 8));
+        }
+    }
+    fake_st7796_rows_written += h;
+}
+
 void st7796_backlight(uint16_t permille) { fake_st7796_backlight = permille; }

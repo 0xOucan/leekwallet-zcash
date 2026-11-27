@@ -68,6 +68,10 @@ typedef struct {
 
 void camera_rp2350_info(CameraRp2350Info *out);
 
+/** The orientation (camera.h) codes decode at on this board, the one
+ *  camera_start() uses until camera_set_orientation() changes it. */
+uint8_t camera_rp2350_default_orientation(void);
+
 /* Around every SCCB transfer. Weak no-ops; see the integration note. */
 void camera_rp2350_bus_lock(void);
 void camera_rp2350_bus_unlock(void);

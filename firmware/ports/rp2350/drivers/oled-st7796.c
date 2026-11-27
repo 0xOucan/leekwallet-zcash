@@ -37,6 +37,7 @@
 #include "oled-core.h"
 #include "oled.h"
 #include "panel-color.h"
+#include "scan-keys.h"
 #include "st7796.h"
 #include "touch-ui.h"
 
@@ -973,6 +974,161 @@ esp_err_t oled_st7796_draw_boot_step(const LookBootLine *lines, int n, int shown
 }
 
 /* ------------------------------------------------------------ the rest */
+
+/* ---------------------------------------------------- the Scan screen */
+
+/* The picture: the gray layer ui.c set (200 x 150) at 3/2, nearest
+ * neighbour, a dark frame while there is none yet. */
+static void scan_picture(const Band *b)
+{
+    const OledPanelGray g = oled_core_panel_gray();
+    const int ya = b->y0 > SCAN_VIEW_Y ? b->y0 : SCAN_VIEW_Y;
+    const int yb = b->y0 + b->rows < SCAN_VIEW_Y + SCAN_VIEW_H ? b->y0 + b->rows
+                                                               : SCAN_VIEW_Y + SCAN_VIEW_H;
+    const bool have = g.px != NULL && g.w == SCAN_VIEW_SRC_W && g.h == SCAN_VIEW_SRC_H;
+    for (int y = ya; y < yb; y++) {
+        uint16_t *row = b->px + (size_t)(y - b->y0) * W + SCAN_VIEW_X;
+        if (!have) {
+            for (int x = 0; x < SCAN_VIEW_W; x++) row[x] = wire.gray[2];
+            continue;
+        }
+        const uint8_t *src = g.px + (size_t)((y - SCAN_VIEW_Y) * 2 / 3) * g.w;
+        for (int x = 0; x < SCAN_VIEW_W; x++) row[x] = wire.gray[src[x * 2 / 3] >> 2];
+    }
+}
+
+/* Row `page` of the screen ui.c drew, in its own colour, clipped to the
+ * text column. */
+static void scan_line(const Band *b, int page, int y, oled_role_t fallback)
+{
+    char line[OLED_CHARS_PER_LINE + 2];
+    int first = -1;
+    const uint8_t *glyphs = oled_core_glyphs();
+    row_text(glyphs, page, line, sizeof line, &first);
+    if (page == 7 && first >= 0 && line[0] == 'X' && line[1] == ':') {
+        /* ui.c's plain Scan screen (no camera): its status is on row 3 and
+           row 7 is the BACK hint, which the BACK button already is. */
+        page = 3;
+        row_text(glyphs, page, line, sizeof line, &first);
+    }
+    if (first < 0) return;
+    int role = oled_core_roles()[(size_t)page * OLED_WIDTH + first];
+    if (role == OLED_ROLE_AUTO || role >= OLED_ROLE_COUNT) role = fallback;
+    if ((int)strlen(line) > SCAN_TEXT_CHARS) line[SCAN_TEXT_CHARS] = '\0';
+    const int x = SCAN_TEXT_X + (SCAN_TEXT_W - text_w(line)) / 2;
+    text(b, x, y, line, wire.fg[role], SCAN_TEXT_X, SCAN_TEXT_X + SCAN_TEXT_W);
+}
+
+static void scan_text(const Band *b)
+{
+    /* Row 7: progress, the hint or what just happened. Row 6: zoom, fps
+       and how many codes were seen and read. */
+    scan_line(b, 7, SCAN_TEXT_Y0, OLED_ROLE_TEXT);
+    scan_line(b, 6, SCAN_TEXT_Y0 + SCAN_TEXT_PITCH, OLED_ROLE_DIM);
+}
+
+static void scan_key(const Band *b, const OledScanView *v, int key)
+{
+    ScanKeysRect r;
+    if (!scan_keys_rect(key, &r)) return;
+    const bool pressed = v->pressed == key;
+    char label[12];
+    switch (key) {
+    case SCAN_KEY_ZOOM:
+        snprintf(label, sizeof label, "ZOOM %s", v->zoom ? v->zoom : "");
+        draw_key(b, r.x, r.y, r.w, r.h, label, KEY_PLAIN, true, pressed);
+        break;
+    case SCAN_KEY_ROTATE:
+        draw_key(b, r.x, r.y, r.w, r.h, "ROTATE", KEY_PLAIN, true, pressed);
+        break;
+    case SCAN_KEY_MIRROR:
+        if (v->mirrored && !pressed) {
+            /* Amber: a mirrored code is found but never read. */
+            if (b->y0 >= r.y + r.h || b->y0 + b->rows <= r.y) break;
+            fill(b, r.x, r.y, r.w, r.h, wire.bg);
+            frame(b, r.x, r.y, r.w, r.h, 2, wire.fg[OLED_ROLE_WARN]);
+            text_in(b, r.x, r.y, r.w, r.h, "MIRRORED", wire.fg[OLED_ROLE_WARN]);
+        } else {
+            draw_key(b, r.x, r.y, r.w, r.h, v->mirrored ? "MIRRORED" : "MIRROR", KEY_PLAIN,
+                     true, pressed);
+        }
+        break;
+    case SCAN_KEY_BACK:
+        draw_key(b, r.x, r.y, r.w, r.h, "BACK", KEY_DANGER, true, pressed);
+        break;
+    default:
+        break;
+    }
+}
+
+static void scan_fn(const Band *b, const void *ctx)
+{
+    const OledScanView *v = ctx;
+    scan_picture(b);
+    scan_text(b);
+    for (int k = 0; k < SCAN_KEYS_COUNT; k++) scan_key(b, v, k);
+}
+
+esp_err_t oled_st7796_draw_scan(const OledScanView *v)
+{
+    if (v == NULL) return ESP_ERR_INVALID_ARG;
+    return draw_widget(scan_fn, v, 0, H);
+}
+
+/* fn over the rectangle [x, x + w) x [y0, y1) only: each band is rendered
+ * full width, then its rows are packed to `w` pixels and sent as one
+ * window. */
+static esp_err_t draw_rect(WidgetFn fn, const void *ctx, int x, int w, int y0, int y1)
+{
+    if (!st7796_ready()) return ESP_ERR_INVALID_STATE;
+    if (x < 0) { w += x; x = 0; }
+    if (x + w > W) w = W - x;
+    if (y0 < 0) y0 = 0;
+    if (y1 > H) y1 = H;
+    if (w <= 0 || y1 <= y0) return ESP_OK;
+    for (int y = y0; y < y1; y += BAND_ROWS) {
+        const int rows = (y1 - y < BAND_ROWS) ? y1 - y : BAND_ROWS;
+        const Band b = {band, y, rows};
+        fill(&b, x, y, w, rows, wire.bg);
+        fn(&b, ctx);
+        for (int r = 0; r < rows; r++) {
+            memmove(band + (size_t)r * w, band + (size_t)r * W + x, (size_t)w * sizeof band[0]);
+        }
+        st7796_write_rect((uint16_t)x, (uint16_t)y, (uint16_t)w, (uint16_t)rows, band);
+    }
+    memset(band, 0, sizeof band);
+    return ESP_OK;
+}
+
+static void scan_picture_fn(const Band *b, const void *ctx) { (void)ctx; scan_picture(b); }
+static void scan_text_fn(const Band *b, const void *ctx)    { (void)ctx; scan_text(b); }
+
+esp_err_t oled_st7796_draw_scan_live(void)
+{
+    esp_err_t e = draw_rect(scan_picture_fn, NULL, SCAN_VIEW_X, SCAN_VIEW_W, SCAN_VIEW_Y,
+                            SCAN_VIEW_Y + SCAN_VIEW_H);
+    if (e != ESP_OK) return e;
+    e = draw_rect(scan_text_fn, NULL, SCAN_TEXT_X, SCAN_TEXT_W, SCAN_TEXT_Y0,
+                  SCAN_TEXT_Y0 + 2 * SCAN_TEXT_PITCH);
+    backlight_once();
+    return e;
+}
+
+typedef struct { const OledScanView *v; int key; } ScanKeyCtx;
+
+static void scan_key_fn(const Band *b, const void *ctx)
+{
+    const ScanKeyCtx *c = ctx;
+    scan_key(b, c->v, c->key);
+}
+
+esp_err_t oled_st7796_draw_scan_key(const OledScanView *v, int key)
+{
+    ScanKeysRect r;
+    if (v == NULL || !scan_keys_rect(key, &r)) return ESP_ERR_INVALID_ARG;
+    const ScanKeyCtx c = {v, key};
+    return draw_rect(scan_key_fn, &c, r.x, r.w, r.y, r.y + r.h);
+}
 
 esp_err_t oled_refresh(void) { return oled_flush(); }
 esp_err_t oled_set_fast_refresh(bool fast) { (void)fast; return ESP_OK; }

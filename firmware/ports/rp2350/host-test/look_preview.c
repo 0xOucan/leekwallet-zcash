@@ -18,6 +18,7 @@
 #include "oled-st7796.h"
 #include "oled.h"
 #include "pin-pad.h"
+#include "scan-keys.h"
 #include "seed-flow.h"
 #include "st7796.h"
 
@@ -217,6 +218,51 @@ int main(int argc, char **argv)
     seed_flow_begin(&seed);
     oled_st7796_draw_seed_flow(&seed, -1, 0, ST7796_HEIGHT);
     save("12-seed-count");
+
+    /* The Scan screen: a made-up picture (a gradient with a code-like
+       block), the two lines ui.c puts on rows 7 and 6, the buttons. */
+    static uint8_t gray[SCAN_VIEW_SRC_W * SCAN_VIEW_SRC_H];
+    for (int y = 0; y < SCAN_VIEW_SRC_H; y++) {
+        for (int x = 0; x < SCAN_VIEW_SRC_W; x++) {
+            int v = 60 + x / 2;
+            if (x >= 60 && x < 140 && y >= 35 && y < 115) {
+                v = (((x - 60) / 8 + (y - 35) / 8) % 3 == 0) ? 20 : 235;
+            }
+            gray[y * SCAN_VIEW_SRC_W + x] = (uint8_t)v;
+        }
+    }
+    oled_clear();
+    oled_show_panel_gray(gray, 60, 0, SCAN_VIEW_SRC_W, SCAN_VIEW_SRC_H);
+    oled_set_role(OLED_ROLE_OK);
+    oled_draw_string_centered(7, "33/56 parts");
+    oled_set_role(OLED_ROLE_DIM);
+    oled_draw_string_centered(6, "2x 6fps s:99 r:99");
+    oled_set_role(OLED_ROLE_AUTO);
+    OledScanView sv = {.pressed = -1, .zoom = "2x", .mirrored = false};
+    check(oled_st7796_draw_scan(&sv) == ESP_OK, "scan screen drawn");
+    save("13-scan");
+
+    /* A frame's redraw touches the picture and the lines, never a button. */
+    static uint16_t keys_before[ST7796_HEIGHT][ST7796_WIDTH - SCAN_KEY_X];
+    for (int y = 0; y < ST7796_HEIGHT; y++)
+        memcpy(keys_before[y], &fake_st7796_fb[y][SCAN_KEY_X], sizeof keys_before[y]);
+    for (size_t i = 0; i < sizeof gray; i++) gray[i] = (uint8_t)(255 - gray[i]);
+    check(oled_st7796_draw_scan_live() == ESP_OK, "scan live frame drawn");
+    bool keys_same = true;
+    for (int y = 0; y < ST7796_HEIGHT; y++)
+        if (memcmp(keys_before[y], &fake_st7796_fb[y][SCAN_KEY_X], sizeof keys_before[y]) != 0)
+            keys_same = false;
+    check(keys_same, "a live frame leaves the buttons alone");
+    check(fake_st7796_fb[SCAN_VIEW_Y + 5][SCAN_VIEW_X + 5] !=
+              fake_st7796_fb[SCAN_VIEW_Y + 5][SCAN_VIEW_X + SCAN_VIEW_W - 5],
+          "the picture is drawn");
+
+    /* MIRROR on (amber), ROTATE under the finger. */
+    sv.mirrored = true;
+    sv.pressed = SCAN_KEY_ROTATE;
+    oled_st7796_draw_scan_key(&sv, SCAN_KEY_MIRROR);
+    oled_st7796_draw_scan_key(&sv, SCAN_KEY_ROTATE);
+    save("14-scan-mirrored");
 
     if (failures) {
         fprintf(stderr, "%d check(s) failed\n", failures);

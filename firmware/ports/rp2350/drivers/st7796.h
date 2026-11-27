@@ -33,6 +33,9 @@ bool st7796_ready(void);
 /** Write `rows` panel rows from `y`, `ST7796_WIDTH` pixels each, already in
  *  wire order (big-endian RGB565). Blocks until they are on the glass. */
 void st7796_write_rows(uint16_t y, uint16_t rows, const uint16_t *px);
+/** Write a w x h rectangle at (x, y), `w` pixels a row, wire order. Blocks
+ *  until it is on the glass. */
+void st7796_write_rect(uint16_t x, uint16_t y, uint16_t w, uint16_t h, const uint16_t *px);
 /** Backlight, 0..1000 (per mille). */
 void st7796_backlight(uint16_t permille);
 

@@ -17,6 +17,8 @@
 
 #include "board.h"
 #include "button.h"
+#include "camera-rp2350.h"
+#include "camera.h"
 #include "esp_err.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -28,6 +30,7 @@
 #include "pin-pad.h"
 #include "pin.h"
 #include "rand.h"
+#include "scan-keys.h"
 #include "seed-flow.h"
 #include "st7796.h"
 #include "touch-ft6336.h"
@@ -90,7 +93,7 @@ static volatile bool poke_pending;
 
 /* ----------------------------------------------- UI task state, only */
 
-typedef enum { MODE_TEXT, MODE_PIN, MODE_SEED } Mode;
+typedef enum { MODE_TEXT, MODE_PIN, MODE_SEED, MODE_SCAN } Mode;
 
 static TouchUi t;
 static Mode mode = MODE_TEXT;
@@ -103,6 +106,12 @@ static int pad_key = -1;            /* the key under the finger, lit */
 
 static SeedFlow seed;
 static bool seed_new_flow = true;
+
+/* The Scan screen's buttons (scan-keys.h): the one under the finger, and
+ * what the buttons last showed, so a frame redraws only what changed. */
+static int scan_key_down = -1;
+static char scan_shown_zoom[8];
+static bool scan_shown_mirrored;
 
 /* The key spark after an unlock (look.h): when it began, the step shown. */
 static volatile bool spark_active;
@@ -235,6 +244,78 @@ static void seed_sample(const Sample *s)
     }
 }
 
+/* --------------------------------------------------------- scan screen */
+
+static OledScanView scan_view(void)
+{
+    const uint8_t o = camera_orientation(), d = camera_rp2350_default_orientation();
+    return (OledScanView){.pressed = scan_key_down,
+                          .zoom = camera_zoom_label(),
+                          .mirrored = scan_keys_mirrored(o, d),
+                          .upside_down = scan_keys_upside_down(o, d)};
+}
+
+static void scan_draw_key(int key)
+{
+    const OledScanView v = scan_view();
+    oled_st7796_draw_scan_key(&v, key);
+}
+
+static void scan_note_shown(const OledScanView *v)
+{
+    snprintf(scan_shown_zoom, sizeof scan_shown_zoom, "%s", v->zoom ? v->zoom : "");
+    scan_shown_mirrored = v->mirrored;
+}
+
+static void scan_press(int key)
+{
+    switch (key) {
+    case SCAN_KEY_ZOOM:
+        post(BUTTON_ACCEPT);    /* ui.c steps the zoom and says if it failed */
+        break;
+    case SCAN_KEY_BACK:
+        post(BUTTON_CANCEL);
+        break;
+    case SCAN_KEY_ROTATE:
+    case SCAN_KEY_MIRROR: {
+        const uint8_t o = camera_orientation();
+        const uint8_t n = key == SCAN_KEY_ROTATE ? scan_keys_rotated(o) : scan_keys_mirror(o);
+        camera_set_orientation(n);
+        ESP_LOGI(TAG, "camera orientation %u -> %u%s", o, n,
+                 scan_keys_mirrored(n, camera_rp2350_default_orientation()) ? " (mirrored)" : "");
+        scan_draw_key(SCAN_KEY_MIRROR);
+        scan_note_shown(&(OledScanView){.zoom = camera_zoom_label(),
+                                        .mirrored = scan_keys_mirrored(
+                                            n, camera_rp2350_default_orientation())});
+        ui_invalidate();
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+static void scan_sample(const Sample *s)
+{
+    if (s->down) {
+        if (touch_ui_ignoring(&t)) return;
+        const int key = scan_keys_hit(s->x, s->y);
+        if (key != scan_key_down) {
+            const int old = scan_key_down;
+            scan_key_down = key;
+            if (old >= 0) scan_draw_key(old);
+            if (key >= 0) scan_draw_key(key);
+        }
+        return;
+    }
+    if (scan_key_down >= 0) {
+        const int key = scan_key_down;
+        scan_key_down = -1;
+        scan_draw_key(key);
+        scan_press(key);
+    }
+}
+
 /* -------------------------------------------------------- text screens */
 
 static void text_sample(const Sample *s)
@@ -299,6 +380,7 @@ void touch_board_service(void)
         TouchEvents ignored = {.n = 0};
         touch_ui_sample(&t, &snap, s.down, s.x, s.y, s.t, &ignored);
         if (mode == MODE_PIN) pad_sample(&s);
+        else if (mode == MODE_SCAN) scan_sample(&s);
         else seed_sample(&s);
     }
     hold_feedback();
@@ -314,6 +396,7 @@ void touch_board_flush(bool overlay)
     Mode m = MODE_TEXT;
     if (!overlay && ui_touch_pin_screen(title)) m = MODE_PIN;
     else if (!overlay && ui_touch_seed_screen(title)) m = MODE_SEED;
+    else if (!overlay && screen == SCREEN_SCAN && LEEK_HAS_CAMERA) m = MODE_SCAN;
 
     bool changed = screen != last_screen || m != mode;
     const int64_t now = esp_timer_get_time();
@@ -339,6 +422,36 @@ void touch_board_flush(bool overlay)
         mode = m;
         oled_st7796_draw_seed_flow(&seed, seed_flow_hold_progress(&seed, now), 0, ST7796_HEIGHT);
         seed.dirty_y0 = seed.dirty_y1 = 0;
+    } else if (m == MODE_SCAN) {
+        if (mode == MODE_PIN) {
+            pin_pad_wipe(&pad);
+            pad_new_entry = true;
+        } else if (mode == MODE_SEED) {
+            seed_flow_wipe(&seed);
+            seed_new_flow = true;
+        }
+        mode = m;
+        if (changed) {
+            oled_st7796_set_hold(TOUCH_HOLD_NONE, 0);
+            shown_hold = TOUCH_HOLD_NONE;
+            shown_permille = -1;
+            scan_key_down = -1;
+            const OledScanView v = scan_view();
+            oled_st7796_draw_scan(&v);
+            scan_note_shown(&v);
+        } else {
+            /* A camera frame: the picture and the lines; a button only if
+               what it says changed (the zoom stepped, or fell back). */
+            const OledScanView v = scan_view();
+            if (strcmp(v.zoom ? v.zoom : "", scan_shown_zoom) != 0) {
+                oled_st7796_draw_scan_key(&v, SCAN_KEY_ZOOM);
+            }
+            if (v.mirrored != scan_shown_mirrored) {
+                oled_st7796_draw_scan_key(&v, SCAN_KEY_MIRROR);
+            }
+            scan_note_shown(&v);
+            oled_st7796_draw_scan_live();
+        }
     } else {
         if (mode == MODE_PIN) {
             pin_pad_wipe(&pad);

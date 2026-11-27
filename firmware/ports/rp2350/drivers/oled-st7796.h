@@ -57,6 +57,28 @@ esp_err_t oled_st7796_draw_seed_keys(const SeedKeys *k, const char *title, int p
  *  (seed_flow_hold_progress(), -1 for none). Words are drawn, never logged. */
 esp_err_t oled_st7796_draw_seed_flow(const SeedFlow *f, int permille, int y0, int y1);
 
+/* --------------------------------------------- the Scan screen (camera) */
+
+/** What the touch Scan screen shows besides the picture and the status
+ *  lines, which come from the screen ui.c drew (the gray layer, rows 7 and
+ *  6). Layout in scan-keys.h. */
+typedef struct {
+    int pressed;              /* the key under the finger, lit, or -1 */
+    const char *zoom;         /* "1x", "2x", "3x" */
+    bool mirrored;            /* scan_keys_mirrored(): MIRROR shows amber */
+    bool upside_down;         /* scan_keys_upside_down() */
+} OledScanView;
+
+/** The whole Scan screen: picture, status lines and the four buttons. */
+esp_err_t oled_st7796_draw_scan(const OledScanView *v);
+
+/** Only the picture and the status lines, as small rectangles: what changes
+ *  every camera frame (~70 ms at 20 MHz, where the whole screen takes 120). */
+esp_err_t oled_st7796_draw_scan_live(void);
+
+/** One button, as a rectangle: a press lighting or going out. */
+esp_err_t oled_st7796_draw_scan_key(const OledScanView *v, int key);
+
 /* ------------------------------------------------- the look (look.h) */
 
 /** The boot screen, whole: the logo, the first `shown` of `n` lines

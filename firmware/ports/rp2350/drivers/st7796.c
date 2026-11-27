@@ -104,6 +104,16 @@ bool st7796_init(void)
 
 bool st7796_ready(void) { return ready; }
 
+void st7796_write_rect(uint16_t x, uint16_t y, uint16_t w, uint16_t h, const uint16_t *px)
+{
+    if (!ready || w == 0 || h == 0) return;
+    window(x, y, x + w - 1, y + h - 1);
+    gpio_put(PIN_DISPLAY_DC, 1);
+    cs_low();
+    spi_write_blocking(LCD_SPI, (const uint8_t *)px, (size_t)w * h * 2);
+    cs_high();
+}
+
 void st7796_write_rows(uint16_t y, uint16_t rows, const uint16_t *px)
 {
     if (!ready || rows == 0) return;

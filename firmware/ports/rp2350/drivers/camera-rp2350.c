@@ -68,9 +68,11 @@ static const char *TAG = "camera";
 #  define LEEK_CAM_PWDN_ON_STOP 1
 #endif
 #ifndef LEEK_CAM_ORIENTATION
-/* hmirror only: measured on the Waveshare board (camtest, 2026-11-26),
-   where 1 decodes and the S3's 2 (vflip) only locates. A mirrored image
-   locates and never decodes; camtest cycles this with a tap. */
+/* hmirror only: where codes decoded on the Waveshare board (camtest,
+   2026-11-26). The S3's 2 (vflip) is a half turn from it, the same
+   handedness, so it reads too; 0 and 3 are mirrored, and a mirrored image
+   locates and never decodes. The Scan screen's ROTATE and MIRROR buttons
+   (scan-keys.h) change it. */
 #  define LEEK_CAM_ORIENTATION 1
 #endif
 /* A frame not complete in this long is a stalled sensor: re-arm. */
@@ -800,6 +802,7 @@ void camera_set_orientation(uint8_t mode)
 }
 
 uint8_t camera_orientation(void) { return orientation; }
+uint8_t camera_rp2350_default_orientation(void) { return LEEK_CAM_ORIENTATION; }
 
 void camera_set_exposure_bias(int8_t level)
 {
