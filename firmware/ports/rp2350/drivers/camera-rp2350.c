@@ -41,6 +41,7 @@
 #include "viewfinder.h"
 
 #include "hardware/gpio.h"
+#include "hardware/i2c.h"
 #include "pico/time.h"
 
 static const char *TAG = "camera";
@@ -67,10 +68,10 @@ static const char *TAG = "camera";
 #  define LEEK_CAM_PWDN_ON_STOP 1
 #endif
 #ifndef LEEK_CAM_ORIENTATION
-/* vflip only, the S3 module's unmirrored image (camera.c): a property of
-   the sensor's readout, so most likely the same here. A mirrored image
+/* hmirror only: measured on the Waveshare board (camtest, 2026-11-26),
+   where 1 decodes and the S3's 2 (vflip) only locates. A mirrored image
    locates and never decodes; camtest cycles this with a tap. */
-#  define LEEK_CAM_ORIENTATION 2
+#  define LEEK_CAM_ORIENTATION 1
 #endif
 /* A frame not complete in this long is a stalled sensor: re-arm. */
 #define CAPTURE_TIMEOUT_US  (1000u * 1000u)
@@ -636,6 +637,67 @@ static bool process_frame(char *out, size_t out_size, size_t *out_len)
         timing_add(SCAN_STAGE_COPY, t);
     }
 
+#ifdef LEEK_CAM_DIAG
+    /* Bench diagnostic, off unless -DLEEK_CAM_DIAG=1: the sensor's colour bars for the first 10 s, then
+       live; once a second, how often each data bit is set, and the byte
+       range. A stuck or swapped data line shows as a bit at 0% or 100%. */
+    {
+        static uint64_t diag_t0, diag_last;
+        static bool diag_bars_off;
+        const uint64_t t = now_us();
+        if (diag_t0 == 0) {
+            diag_t0 = t;
+            camera_rp2350_bus_lock();
+            ov5640_write(0x503D, 0x80);
+            camera_rp2350_bus_unlock();
+            printf("LEEKCAM diag colour bars on\n");
+            /* AXP2101 rails, read only: 0x80 DCDC on, 0x90/0x91 LDO on,
+               0x92..0x9A LDO voltages (0.5 V + 0.1 V a step; DLDO 0x99/0x9A). */
+            static const uint8_t AXP_REGS[] = {0x00, 0x80, 0x90, 0x91, 0x92, 0x93, 0x94,
+                                               0x95, 0x96, 0x97, 0x98, 0x99, 0x9A};
+            camera_rp2350_bus_lock();
+            printf("LEEKCAM diag axp");
+            for (size_t i = 0; i < sizeof AXP_REGS; i++) {
+                uint8_t v = 0;
+                const bool ok = i2c_write_blocking(i2c1, 0x34, &AXP_REGS[i], 1, true) == 1 &&
+                                i2c_read_blocking(i2c1, 0x34, &v, 1, false) == 1;
+                if (ok) printf(" %02x=%02x", AXP_REGS[i], v);
+                else    printf(" %02x=??", AXP_REGS[i]);
+            }
+            printf("\n");
+            camera_rp2350_bus_unlock();
+        } else if (!diag_bars_off && t - diag_t0 > 10000000u) {
+            diag_bars_off = true;
+            camera_rp2350_bus_lock();
+            ov5640_write(0x503D, 0x00);
+            camera_rp2350_bus_unlock();
+            printf("LEEKCAM diag colour bars off, live\n");
+        }
+        if (t - diag_last > 1000000u) {
+            diag_last = t;
+            uint32_t bit[8] = {0}, n = 0, sum = 0;
+            uint8_t lo = 255, hi = 0;
+            for (size_t i = 0; i < FRAME_BYTES; i += 7) {
+                const uint8_t v = img[i];
+                for (int b = 0; b < 8; b++) bit[b] += (v >> b) & 1u;
+                if (v < lo) lo = v;
+                if (v > hi) hi = v;
+                sum += v;
+                n++;
+            }
+            const uint8_t *r = img + (size_t)(FRAME_H / 2) * FRAME_W;
+            printf("LEEKCAM diag %s mean=%u min=%u max=%u bits%%(d0..d7)=%u %u %u %u %u %u %u %u"
+                   " row=%u,%u,%u,%u,%u,%u,%u,%u\n",
+                   diag_bars_off ? "live" : "bars", (unsigned)(sum / n), lo, hi,
+                   (unsigned)(bit[0] * 100 / n), (unsigned)(bit[1] * 100 / n),
+                   (unsigned)(bit[2] * 100 / n), (unsigned)(bit[3] * 100 / n),
+                   (unsigned)(bit[4] * 100 / n), (unsigned)(bit[5] * 100 / n),
+                   (unsigned)(bit[6] * 100 / n), (unsigned)(bit[7] * 100 / n),
+                   r[0], r[FRAME_W / 8], r[FRAME_W / 4], r[3 * FRAME_W / 8], r[FRAME_W / 2],
+                   r[5 * FRAME_W / 8], r[3 * FRAME_W / 4], r[7 * FRAME_W / 8]);
+        }
+    }
+#endif
     dvp_subsample(img, FRAME_W, FRAME_H, SUB_STEP, sub_buf);
     timing_log_maybe();
 
