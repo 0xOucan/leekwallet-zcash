@@ -264,6 +264,13 @@ int main(int argc, char **argv)
     oled_st7796_draw_scan_key(&sv, SCAN_KEY_MIRROR);
     oled_st7796_draw_scan_key(&sv, SCAN_KEY_ROTATE);
     save("14-scan-mirrored");
+    {
+        OledScanView rv = {.pressed = -1, .zoom = "2x", .quarter = 1};
+        oled_st7796_draw_scan(&rv);
+        save("22-scan-turned-90");
+        rv.quarter = 0;
+        oled_st7796_draw_scan(&rv);   /* back to upright for what follows */
+    }
 
     /* Turned screens on glass: the step arrows between the footer's keys. */
     oled_clear();

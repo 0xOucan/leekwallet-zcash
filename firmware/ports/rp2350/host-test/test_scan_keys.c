@@ -83,8 +83,38 @@ static void test_orientation(void)
     CHECK(scan_keys_rotated(0xFC) == 3 && scan_keys_mirror(0xFE) == 3);
 }
 
+/* The preview's quarter turns: clockwise, the whole picture, centred. */
+static void test_quarter_turns(void)
+{
+    int sx, sy;
+    CHECK(scan_keys_quarter_next(0) == 1 && scan_keys_quarter_next(3) == 0);
+    /* Upright: the view is the picture at 3/2. */
+    CHECK(scan_keys_view_source(0, 0, 0, 300, 225, 200, 150, &sx, &sy) && sx == 0 && sy == 0);
+    CHECK(scan_keys_view_source(0, 299, 224, 300, 225, 200, 150, &sx, &sy) && sx == 199 &&
+          sy == 149);
+    /* A quarter clockwise: the picture's top-left corner is now top right;
+       its bottom-left is top-left. 168 x 225, bars of 66 each side. */
+    CHECK(!scan_keys_view_source(1, 10, 100, 300, 225, 200, 150, &sx, &sy));
+    CHECK(!scan_keys_view_source(1, 290, 100, 300, 225, 200, 150, &sx, &sy));
+    CHECK(scan_keys_view_source(1, 66 + 167, 0, 300, 225, 200, 150, &sx, &sy) && sx == 0 &&
+          sy == 0);
+    CHECK(scan_keys_view_source(1, 66, 0, 300, 225, 200, 150, &sx, &sy) && sx == 0 && sy == 149);
+    CHECK(scan_keys_view_source(1, 66, 224, 300, 225, 200, 150, &sx, &sy) && sx == 199 &&
+          sy == 149);
+    /* Half: corners swap. Three quarters: top-left shows the top-right. */
+    CHECK(scan_keys_view_source(2, 0, 0, 300, 225, 200, 150, &sx, &sy) && sx == 199 && sy == 149);
+    CHECK(scan_keys_view_source(3, 66, 0, 300, 225, 200, 150, &sx, &sy) && sx == 199 && sy == 0);
+    /* Every view pixel inside maps inside the picture, every turn. */
+    for (int q = 0; q < 4; q++)
+        for (int y = 0; y < 225; y += 7)
+            for (int x = 0; x < 300; x += 5)
+                if (scan_keys_view_source(q, x, y, 300, 225, 200, 150, &sx, &sy))
+                    CHECK(sx >= 0 && sx < 200 && sy >= 0 && sy < 150);
+}
+
 int main(void)
 {
+    test_quarter_turns();
     test_geometry();
     test_orientation();
     if (failures) {

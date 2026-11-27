@@ -328,13 +328,18 @@ static void list_service(void)
 
 /* --------------------------------------------------------- scan screen */
 
+/* The preview's quarter turns, clockwise (scan-keys.h): ROTATE's alone,
+ * the sensor is not touched by it. */
+static int scan_quarter;
+
 static OledScanView scan_view(void)
 {
     const uint8_t o = camera_orientation(), d = camera_rp2350_default_orientation();
     return (OledScanView){.pressed = scan_key_down,
                           .zoom = camera_zoom_label(),
                           .mirrored = scan_keys_mirrored(o, d),
-                          .upside_down = scan_keys_upside_down(o, d)};
+                          .upside_down = scan_keys_upside_down(o, d),
+                          .quarter = scan_quarter};
 }
 
 static void scan_draw_key(int key)
@@ -359,9 +364,16 @@ static void scan_press(int key)
         post(BUTTON_CANCEL);
         break;
     case SCAN_KEY_ROTATE:
+        /* A quarter clockwise per press, as in a photo editor: the preview
+           turns; the decoder reads a code at any angle anyway. */
+        scan_quarter = scan_keys_quarter_next(scan_quarter);
+        ESP_LOGI(TAG, "camera preview turned %d degrees", 90 * scan_quarter);
+        scan_draw_key(SCAN_KEY_ROTATE);
+        oled_st7796_draw_scan_live();
+        break;
     case SCAN_KEY_MIRROR: {
         const uint8_t o = camera_orientation();
-        const uint8_t n = key == SCAN_KEY_ROTATE ? scan_keys_rotated(o) : scan_keys_mirror(o);
+        const uint8_t n = scan_keys_mirror(o);
         camera_set_orientation(n);
         ESP_LOGI(TAG, "camera orientation %u -> %u%s", o, n,
                  scan_keys_mirrored(n, camera_rp2350_default_orientation()) ? " (mirrored)" : "");

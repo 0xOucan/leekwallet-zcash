@@ -77,4 +77,21 @@ bool scan_keys_mirrored(uint8_t orientation, uint8_t board_default);
 /** True if it is turned half a turn from `board_default`. */
 bool scan_keys_upside_down(uint8_t orientation, uint8_t board_default);
 
+/*
+ * ROTATE on glass: the preview turns a quarter clockwise per press, as in a
+ * photo editor (0, 90, 180, 270 degrees). The sensor can only flip, so the
+ * turn is the preview's alone: the decoder keeps the sensor's picture, and
+ * a QR code reads at any angle. Mirroring stays the sensor's (a mirrored
+ * code never decodes). `quarter` is 0..3, clockwise.
+ */
+static inline int scan_keys_quarter_next(int quarter) { return (quarter + 1) & 3; }
+
+/**
+ * The source pixel shown at (vx, vy) of a vw x vh view of a sw x sh picture
+ * turned `quarter` clockwise and fitted whole, centred. False in the bars a
+ * quarter turn leaves beside it (the turned picture is taller than wide).
+ */
+bool scan_keys_view_source(int quarter, int vx, int vy, int vw, int vh, int sw, int sh, int *sx,
+                           int *sy);
+
 #endif

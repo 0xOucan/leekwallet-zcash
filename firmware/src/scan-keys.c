@@ -41,3 +41,31 @@ bool scan_keys_upside_down(uint8_t orientation, uint8_t board_default)
     /* Half a turn flips vflip; a mirror alone does not touch it. */
     return ((orientation ^ board_default) & 2u) != 0;
 }
+
+bool scan_keys_view_source(int quarter, int vx, int vy, int vw, int vh, int sw, int sh, int *sx,
+                           int *sy)
+{
+    quarter &= 3;
+    if (sw <= 0 || sh <= 0 || vw <= 0 || vh <= 0) return false;
+    const bool odd = quarter & 1;
+    const int dw = odd ? sh : sw, dh = odd ? sw : sh;   /* the turned picture */
+    /* Fitted whole: the view's width or its height, whichever binds. */
+    int rw, rh;
+    if ((long)vw * dh <= (long)vh * dw) {
+        rw = vw;
+        rh = (int)((long)dh * vw / dw);
+    } else {
+        rh = vh;
+        rw = (int)((long)dw * vh / dh);
+    }
+    const int x = vx - (vw - rw) / 2, y = vy - (vh - rh) / 2;
+    if (x < 0 || y < 0 || x >= rw || y >= rh) return false;
+    const int u = (int)((long)x * dw / rw), v = (int)((long)y * dh / rh);
+    switch (quarter) {
+    case 0: *sx = u;          *sy = v;          break;
+    case 1: *sx = v;          *sy = sh - 1 - u; break;   /* top-left to top-right */
+    case 2: *sx = sw - 1 - u; *sy = sh - 1 - v; break;
+    default: *sx = sw - 1 - v; *sy = u;         break;
+    }
+    return true;
+}

@@ -1171,9 +1171,29 @@ esp_err_t oled_st7796_draw_list(const TouchList *l, int scroll, int pressed, boo
 
 /* The picture: the gray layer ui.c set (200 x 150) at 3/2, nearest
  * neighbour, a dark frame while there is none yet. */
+/* How far the preview is turned (scan_keys_view_source()): kept from the
+ * last view drawn, since a live frame redraws only the picture. */
+static int scan_quarter;
+
 static void scan_picture(const Band *b)
 {
     const OledPanelGray g = oled_core_panel_gray();
+    if (scan_quarter != 0 && g.px != NULL && g.w == SCAN_VIEW_SRC_W && g.h == SCAN_VIEW_SRC_H) {
+        const int ya = b->y0 > SCAN_VIEW_Y ? b->y0 : SCAN_VIEW_Y;
+        const int yb = b->y0 + b->rows < SCAN_VIEW_Y + SCAN_VIEW_H ? b->y0 + b->rows
+                                                                   : SCAN_VIEW_Y + SCAN_VIEW_H;
+        for (int y = ya; y < yb; y++) {
+            uint16_t *row = b->px + (size_t)(y - b->y0) * W + SCAN_VIEW_X;
+            for (int x = 0; x < SCAN_VIEW_W; x++) {
+                int sx, sy;
+                row[x] = scan_keys_view_source(scan_quarter, x, y - SCAN_VIEW_Y, SCAN_VIEW_W,
+                                               SCAN_VIEW_H, g.w, g.h, &sx, &sy)
+                             ? wire.gray[g.px[(size_t)sy * g.w + sx] >> 2]
+                             : wire.bg;
+            }
+        }
+        return;
+    }
     const int ya = b->y0 > SCAN_VIEW_Y ? b->y0 : SCAN_VIEW_Y;
     const int yb = b->y0 + b->rows < SCAN_VIEW_Y + SCAN_VIEW_H ? b->y0 + b->rows
                                                                : SCAN_VIEW_Y + SCAN_VIEW_H;
@@ -1231,7 +1251,8 @@ static void scan_key(const Band *b, const OledScanView *v, int key)
         draw_key(b, r.x, r.y, r.w, r.h, label, KEY_PLAIN, true, pressed);
         break;
     case SCAN_KEY_ROTATE:
-        draw_key(b, r.x, r.y, r.w, r.h, "ROTATE", KEY_PLAIN, true, pressed);
+        static const char *const turned[4] = {"ROTATE", "ROT 90", "ROT 180", "ROT 270"};
+        draw_key(b, r.x, r.y, r.w, r.h, turned[v->quarter & 3], KEY_PLAIN, true, pressed);
         break;
     case SCAN_KEY_MIRROR:
         if (v->mirrored && !pressed) {
@@ -1264,6 +1285,7 @@ static void scan_fn(const Band *b, const void *ctx)
 esp_err_t oled_st7796_draw_scan(const OledScanView *v)
 {
     if (v == NULL) return ESP_ERR_INVALID_ARG;
+    scan_quarter = v->quarter & 3;
     return draw_widget(scan_fn, v, 0, H);
 }
 
@@ -1318,6 +1340,7 @@ esp_err_t oled_st7796_draw_scan_key(const OledScanView *v, int key)
 {
     ScanKeysRect r;
     if (v == NULL || !scan_keys_rect(key, &r)) return ESP_ERR_INVALID_ARG;
+    scan_quarter = v->quarter & 3;
     const ScanKeyCtx c = {v, key};
     return draw_rect(scan_key_fn, &c, r.x, r.w, r.y, r.y + r.h);
 }

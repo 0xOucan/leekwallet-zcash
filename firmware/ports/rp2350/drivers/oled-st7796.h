@@ -77,6 +77,7 @@ typedef struct {
     const char *zoom;         /* "1x", "2x", "3x" */
     bool mirrored;            /* scan_keys_mirrored(): MIRROR shows amber */
     bool upside_down;         /* scan_keys_upside_down() */
+    int quarter;              /* the preview turned 0..3 quarters clockwise */
 } OledScanView;
 
 /** The whole Scan screen: picture, status lines and the four buttons. */
