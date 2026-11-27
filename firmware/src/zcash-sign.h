@@ -27,7 +27,16 @@
 
 /* Largest PCZT accepted. A two-input shielded send is ~10 KB; this leaves
  * room for many actions and stays a small slice of the 8 MB PSRAM. */
+#if defined(LEEK_PLATFORM_RP2350) && LEEK_PLATFORM_RP2350
+/* The RP2350 board has no PSRAM: the upload lives in the ~330 KB internal
+ * heap beside everything else, so it is held to 160 KB, still ~16 times a
+ * two-input send. getStatus advertises this value, and a larger upload is
+ * refused at zSignBegin with "PCZT over 160 KB" (ZSIGN_E_TOO_LARGE). */
+#define ZCASH_PCZT_MAX (160u * 1024u)
+#define ZCASH_PCZT_MAX_TEXT "160 KB"
+#else
 #define ZCASH_PCZT_MAX (512u * 1024u)
+#endif
 
 /* Errors of this layer. The signers' own refusals (ZS_E_*, -10..-24) pass
  * through unchanged. */
