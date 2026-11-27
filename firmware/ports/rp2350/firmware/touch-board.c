@@ -19,6 +19,7 @@
 #include "esp_err.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "look.h"
 #include "memzero.h"
 #include "oled-core.h"
 #include "oled-st7796.h"
@@ -64,6 +65,11 @@ static int pad_key = -1;            /* the key under the finger, lit */
 
 static SeedFlow seed;
 static bool seed_new_flow = true;
+
+/* The key spark after an unlock (look.h): when it began, the step shown. */
+static volatile bool spark_active;
+static int64_t spark_at;
+static int spark_shown = -1;
 
 static TouchHoldTarget shown_hold = TOUCH_HOLD_NONE;
 static int shown_permille = -1;
@@ -225,6 +231,21 @@ static void hold_feedback(void)
     }
 }
 
+/* The spark's next step, or its end: a touch or another screen ends it at
+ * once, so it never holds anything up (as touchdemo's spark_service()). */
+static void spark_service(void)
+{
+    if (!spark_active) return;
+    int step = (int)((esp_timer_get_time() - spark_at) / (LOOK_SPARK_STEP_MS * 1000));
+    const bool menu = ui_get_screen() == SCREEN_MAIN_MENU && mode == MODE_TEXT;
+    if (t.down || !menu || step >= LOOK_SPARK_STEPS) step = -1;
+    if (step == spark_shown) return;
+    oled_st7796_set_spark(step);
+    if (menu) oled_st7796_flush_spark();
+    spark_shown = step;
+    if (step < 0) spark_active = false;
+}
+
 void touch_board_service(void)
 {
     poke_pending = false;
@@ -243,6 +264,7 @@ void touch_board_service(void)
         else seed_sample(&s);
     }
     hold_feedback();
+    spark_service();
 }
 
 /* ------------------------------------------------------------- flush */
@@ -293,6 +315,15 @@ void touch_board_flush(bool overlay)
             shown_hold = TOUCH_HOLD_NONE;
             shown_permille = -1;
         }
+        if (changed && screen == SCREEN_MAIN_MENU && last_screen == SCREEN_PIN_UNLOCK &&
+            pin_is_unlocked()) {
+            /* Unlocked: the menu's padlock opens in the key spark, stepped
+             * by spark_service() on the touch task's wake-ups. */
+            spark_at = now;
+            spark_shown = 0;
+            oled_st7796_set_spark(0);
+            spark_active = true;
+        }
         if (!changed && screen == SCREEN_LOCK_HOLD) {
             /* Only the big padlock moves: 128 rows instead of 320. */
             oled_st7796_flush_lock_hold();
@@ -323,7 +354,15 @@ static void touch_task(void *arg)
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(POLL_MS));
         int x = 0, y = 0;
         const bool down = touch_ft6336_read(&x, &y);
-        if (!down && !delivered_down) continue;   /* idle: nothing to say */
+        if (!down && !delivered_down) {
+            /* Idle: nothing to say, unless the spark wants its next step. */
+            if (spark_active && !poke_pending) {
+                poke_pending = true;
+                const button_event_t e = {.id = BUTTON_NONE, .timestamp = esp_timer_get_time()};
+                if (xQueueSend(button_queue, &e, 0) != pdTRUE) poke_pending = false;
+            }
+            continue;
+        }
         const Sample s = {.down = down, .x = (int16_t)x, .y = (int16_t)y,
                           .t = esp_timer_get_time()};
         if (xQueueSend(sample_queue, &s, 0) != pdTRUE) {
@@ -342,13 +381,30 @@ static void touch_task(void *arg)
 
 /* ------------------------------------------------------------ button.h */
 
+static bool panel_probed, panel_ok;
+
+bool touch_board_probe(void)
+{
+    if (!panel_probed) {
+        panel_ok = touch_ft6336_init();
+        panel_probed = true;
+    }
+    return panel_ok;
+}
+
+bool touch_board_touched(void)
+{
+    int x, y;
+    return panel_ok && touch_ft6336_read(&x, &y);
+}
+
 esp_err_t button_init(void)
 {
     button_queue = xQueueCreate(BUTTON_QUEUE_LEN, sizeof(button_event_t));
     sample_queue = xQueueCreate(SAMPLE_QUEUE_LEN, sizeof(Sample));
     if (!button_queue || !sample_queue) return ESP_ERR_NO_MEM;
     touch_ui_init(&t, ST7796_WIDTH, ST7796_HEIGHT);
-    if (!touch_ft6336_init()) {
+    if (!touch_board_probe()) {
         /* Carry on: the protocol still answers, and nothing can be
          * approved without a touch anyway. */
         ESP_LOGE(TAG, "FT6336 touch panel not found on I2C1");

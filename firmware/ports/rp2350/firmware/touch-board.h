@@ -26,6 +26,12 @@
 #include <stdbool.h>
 
 void touch_board_service(void);
+
+/** Bring up the FT6336 once (button_init() does it too): true if it
+ *  answered. For the boot screen, before the touch task exists. */
+bool touch_board_probe(void);
+/** A finger on the glass right now (boot screen only: before button_init). */
+bool touch_board_touched(void);
 void touch_board_flush(bool overlay);
 
 #endif

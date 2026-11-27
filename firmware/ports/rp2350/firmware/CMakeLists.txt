@@ -51,6 +51,8 @@ set(LEEK_FW_UI_SRC
     ${S}/touch-ui.c ${S}/pin-pad.c ${S}/seed-keys.c ${S}/seed-flow.c ${S}/fonts/spleen16x32.c
     # The panel and touch drivers (shared with the touch demo).
     ${D}/st7796.c ${D}/oled-st7796.c ${D}/touch-ft6336.c
+    # The website look: palette, boot screen, icons, the key spark.
+    ${LEEK_PORT}/look/look.c ${LEEK_PORT}/look/look-art.c
 )
 # New port code, under -Werror.
 set(LEEK_FW_NEW_SRC
@@ -61,7 +63,7 @@ set(LEEK_FW_NEW_SRC
 )
 
 add_executable(leek_firmware ${LEEK_FW_UI_SRC} ${LEEK_FW_NEW_SRC})
-target_include_directories(leek_firmware PRIVATE ${CMAKE_CURRENT_LIST_DIR} ${D})
+target_include_directories(leek_firmware PRIVATE ${CMAKE_CURRENT_LIST_DIR} ${D} ${LEEK_PORT}/look)
 target_compile_definitions(leek_firmware PRIVATE
     LEEK_BOARD_RP2350T=1
     LEEK_USB_VID=${LEEK_USB_VID} LEEK_USB_PID=${LEEK_USB_PID}
