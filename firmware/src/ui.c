@@ -2697,6 +2697,8 @@ static void screen_lock_hold_render(void)
     oled_draw_string_centered(0, "Lock device");
     oled_draw_string_centered(2, HINT_KEEP_HOLDING);
     oled_draw_string_centered(4, bar);
+    /* A touch panel draws a big padlock filling instead of the bar. */
+    oled_set_lock_hold((int)((held * 1000) / LOCK_HOLD_US));
     oled_draw_string_centered(6, "Let go to cancel");
 }
 
@@ -3402,47 +3404,52 @@ static void screen_mnemonic_entry_on_button(button_id_t btn)
 }
 
 #if LEEK_HAS_TOUCH || defined(LEEK_HOST_TEST)
-/* The touch hand-off (ui.h): the keyboard's word, committed whole. */
+/* The touch hand-off (ui.h): the whole phrase from seed-flow.h, committed a
+ * word at a time through the same MnemonicEntry and finish as the knob. */
 bool ui_touch_seed_screen(char title[22])
 {
-    if (current_screen != SCREEN_MNEMONIC_ENTRY || entry_choosing_length) return false;
-    if (title) {
-        snprintf(title, 22, "Word %d/%d", entry.current_word + 1, entry.target_words);
-    }
+    if (current_screen != SCREEN_MNEMONIC_ENTRY) return false;
+    if (title) snprintf(title, 22, "%s", entry_is_temporary ? "Temporary seed" : "Import seed");
     return true;
 }
 
-void ui_touch_seed_word(const char *word)
+bool ui_touch_seed_import(const uint16_t *words, int n)
 {
-    if (!ui_touch_seed_screen(NULL)) return;
+    if (!words || !ui_touch_seed_screen(NULL) || (n != 12 && n != 24)) return false;
     entry_error[0] = '\0';
-    if (mnemonic_entry_commit_word(&entry, word) == MNEMONIC_ENTRY_ALL_DONE) {
-        mnemonic_entry_finish();
+    entry_length_choice = n;
+    entry_choosing_length = false;
+    mnemonic_entry_reset(&entry, n);
+    MnemonicEntryResult r = MNEMONIC_ENTRY_CONTINUE;
+    for (int i = 0; i < n; i++) {
+        r = words[i] < BIP39_WORD_COUNT
+                ? mnemonic_entry_commit_word(&entry, BIP39_WORDLIST_ENGLISH[words[i]])
+                : MNEMONIC_ENTRY_CONTINUE;
+        if (r == MNEMONIC_ENTRY_CONTINUE) break;   /* not a word: refused */
     }
-    ui_invalidate();
-}
-
-void ui_touch_seed_back(void)
-{
-    if (!ui_touch_seed_screen(NULL)) return;
-    if (!mnemonic_entry_back(&entry)) {
-        entry_choosing_length = true;   /* as the knob's CANCEL on nothing */
-        mnemonic_entry_clear(&entry);
-        mnemonic_entry_reset(&entry, entry_length_choice);
+    bool ok = false;
+    if (r == MNEMONIC_ENTRY_ALL_DONE) {
+        mnemonic_entry_finish();   /* checksum, storage; always clears entry */
+        ok = entry_error[0] == '\0';
     } else {
-        /* The knob reopens the word minus a letter; the keyboard retypes it. */
-        while (entry.prefix_len > 0) mnemonic_entry_back(&entry);
+        mnemonic_entry_clear(&entry);
+    }
+    if (!ok) {
+        /* Back to the start of the import, as after the knob's bad sum. */
+        entry_choosing_length = true;
+        mnemonic_entry_reset(&entry, entry_length_choice);
     }
     ui_invalidate();
+    return ok;
 }
 
 void ui_touch_seed_cancel(void)
 {
     if (!ui_touch_seed_screen(NULL)) return;
-    entry_choosing_length = true;
     mnemonic_entry_clear(&entry);
+    entry_choosing_length = true;
     mnemonic_entry_reset(&entry, entry_length_choice);
-    ui_invalidate();
+    ui_set_screen(SCREEN_MAIN_MENU);   /* as CANCEL on the knob's 12/24 question */
 }
 #endif
 

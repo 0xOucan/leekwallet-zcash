@@ -30,6 +30,7 @@
 #include "button.h"
 bool fake_protocol_rx_enabled(void);
 #include "mnemonic-entry.h"
+#include "bip39.h"
 #include "text-entry.h"
 #include "memzero.h"
 #include "leek-wallet.h"
@@ -435,49 +436,48 @@ static void test_touch_pin_handoff(void)
     CHECK(pin_verify("2468"), "the PIN set is not the one typed");
 }
 
+static int bip39_index(const char *w)
+{
+    for (int i = 0; i < 2048; i++) if (!strcmp(BIP39_WORDLIST_ENGLISH[i], w)) return i;
+    return -1;
+}
+
 static void test_touch_seed_handoff(void)
 {
-    printf("== touch: whole words from the keyboard import a phrase\n");
+    printf("== touch: the seed flow's phrase imports through MnemonicEntry\n");
     boot_unlocked_with_seed();
     go(SCREEN_MNEMONIC_ENTRY);
-    CHECK(!ui_touch_seed_screen(NULL), "the 12/24 question is not a word screen");
-    press(BUTTON_ACCEPT);   /* 12 */
-
     char title[22] = {0};
-    CHECK(ui_touch_seed_screen(title) && strcmp(title, "Word 1/12") == 0, "title \"%s\"", title);
-    ui_touch_seed_word("notaword");
-    ui_touch_seed_word("abando");
-    CHECK(ui__entry_for_test()->word_count == 0, "a non-word was committed");
+    CHECK(ui_touch_seed_screen(title) && strcmp(title, "Import seed") == 0, "title \"%s\"", title);
 
-    ui_touch_seed_word("zoo");
-    ui_touch_seed_word("abandon");
-    ui_render();
-    CHECK(ui_touch_seed_screen(title) && strcmp(title, "Word 3/12") == 0, "title \"%s\"", title);
-    /* DEL on nothing: back one word, which is reopened empty. */
-    ui_touch_seed_back();
-    CHECK(ui__entry_for_test()->current_word == 1 && ui__entry_for_test()->prefix_len == 0,
-          "back: word %d, prefix %d", ui__entry_for_test()->current_word,
-          ui__entry_for_test()->prefix_len);
-    ui_touch_seed_back();
-    ui_touch_seed_back();   /* past the first word: the 12/24 question */
-    CHECK(!ui_touch_seed_screen(NULL), "did not return to the 12/24 question");
-    press(BUTTON_ACCEPT);
-
-    /* Cancel wipes the words. */
-    ui_touch_seed_word("zoo");
-    ui_touch_seed_cancel();
-    CHECK(ui__entry_for_test()->word_count == 0 && ui__entry_for_test()->words[0][0] == 0,
-          "CANCEL left a word behind");
-    press(BUTTON_ACCEPT);
-
-    /* A whole valid phrase imports. */
+    uint16_t w[24];
+    for (int i = 0; i < 12; i++) w[i] = (uint16_t)bip39_index("abandon");
     const unsigned before = wallet_get_status().wallet_count;
-    for (int i = 0; i < 11; i++) ui_touch_seed_word("abandon");
-    ui_touch_seed_word("about");
+
+    /* Bad checksum, a wrong count, a non-word: refused, nothing stored,
+     * nothing left in the entry, back at its start. */
+    CHECK(!ui_touch_seed_import(w, 12), "a bad checksum was taken");
+    CHECK(!ui_touch_seed_import(w, 13), "13 words were taken");
+    w[3] = 4000;
+    CHECK(!ui_touch_seed_import(w, 12), "a non-word was taken");
+    w[3] = (uint16_t)bip39_index("abandon");
+    CHECK(wallet_get_status().wallet_count == before, "a refused phrase was stored");
+    CHECK(ui__entry_for_test()->word_count == 0 && ui__entry_for_test()->words[0][0] == 0,
+          "the refused words were left in the entry");
+    CHECK(ui__entry_choosing_length_for_test(), "not back at the start of the import");
+
+    /* A good phrase: stored, as the knob's import stores it. */
+    w[11] = (uint16_t)bip39_index("about");
+    CHECK(ui_touch_seed_import(w, 12), "a valid phrase was refused");
     ui_render();
-    CHECK_SCREEN(!fake_oled_contains("Bad checksum"), "a valid phrase was refused");
     CHECK(wallet_get_status().wallet_count == before + 1, "not stored: %u wallets, was %u",
           wallet_get_status().wallet_count, before);
+    CHECK(!ui_touch_seed_import(w, 12), "imported again off the import screen");
+
+    /* EXIT: back to the menu. */
+    go(SCREEN_MNEMONIC_ENTRY);
+    ui_touch_seed_cancel();
+    CHECK(ui_get_screen() == SCREEN_MAIN_MENU, "EXIT left the import open (screen %d)", ui_get_screen());
 }
 
 static void test_lists_report_their_scroll(void)
@@ -3404,12 +3404,16 @@ static void test_the_hold_shows_progress(void)
     ui_render();
     CHECK_SCREEN(fake_oled_contains("[") && !fake_oled_contains("#"),
                  "the bar was not empty at the start of the hold");
+    CHECK(fake_oled_lock_hold() == 0, "the touch padlock starts at %d", fake_oled_lock_hold());
 
     fake_clock_advance_us(LOCK_HOLD_US / 2);
     ui_render();
     CHECK_SCREEN(fake_oled_contains("########") &&
                  !fake_oled_contains("################"),
                  "the bar was not half full half way through the hold");
+    /* The same progress for a touch panel's padlock (oled_set_lock_hold()). */
+    CHECK(fake_oled_lock_hold() == 500, "the touch padlock is at %d half way",
+          fake_oled_lock_hold());
 
     fake_button_release();
 }

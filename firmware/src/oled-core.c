@@ -145,10 +145,19 @@ void oled_set_scroll(int top, int visible, int total)
     scroll = (OledScroll){ .top = top, .visible = visible, .total = total };
 }
 OledScroll oled_core_scroll(void) { return scroll; }
+/* The lock screen's hold (oled_set_lock_hold()), until the next clear. */
+static int lock_hold = -1;
+void oled_set_lock_hold(int permille)
+{
+    lock_hold = permille < 0 ? 0 : permille > 1000 ? 1000 : permille;
+}
+int oled_core_lock_hold(void) { return lock_hold; }
 #else
 /* No touch panel: nothing draws a scrollbar. */
 void oled_set_scroll(int top, int visible, int total) { (void)top; (void)visible; (void)total; }
 OledScroll oled_core_scroll(void) { return (OledScroll){0}; }
+void oled_set_lock_hold(int permille) { (void)permille; }
+int oled_core_lock_hold(void) { return -1; }
 #endif
 
 void oled_blit_page(uint8_t page, const uint8_t *cols, size_t len)
@@ -181,6 +190,7 @@ esp_err_t oled_clear(void)
 #endif
 #if LEEK_HAS_TOUCH
     scroll.total = 0;
+    lock_hold = -1;
 #endif
     return ESP_OK;
 }

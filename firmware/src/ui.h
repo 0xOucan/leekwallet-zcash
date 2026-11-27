@@ -394,9 +394,10 @@ void ui_sign_clear(void);
  *      PIN or a "Confirm PIN" step is a new entry with a new layout);
  *      OK -> ui_touch_pin_submit(digits), then memzero(digits);
  *      CANCEL -> ui_touch_pin_cancel().
- *   else if (ui_touch_seed_screen(title)) -> show the keyboard;
- *      a word -> ui_touch_seed_word(word); DEL on nothing -> ui_touch_seed_back();
- *      CANCEL -> ui_touch_seed_cancel().
+ *   else if (ui_touch_seed_screen(title)) -> run the seed flow (seed-flow.h:
+ *      count, words, review with the checksum, hold to import);
+ *      SEED_FLOW_IMPORT -> ui_touch_seed_import(flow.words, flow.count),
+ *      then seed_flow_wipe(); SEED_FLOW_CANCEL -> ui_touch_seed_cancel().
  *   else the knob screen as it is, through touch-ui.h.
  * ---------------------------------------------------------------------------
  */
@@ -410,16 +411,17 @@ void ui_touch_pin_submit(const char *digits);
 /** The pad's CANCEL: the typed digits are dropped and the screen's own way
  *  out taken (unlock: back to the splash; change: Settings; setup: stays). */
 void ui_touch_pin_cancel(void);
-/** True while a seed word is being typed (not the 12/24 question); `title`
- *  (22 bytes, may be NULL) gets "Word 3/24". */
+/** True on the import screen, whatever its state: the touch flow covers the
+ *  12/24 question too. `title` (22 bytes, may be NULL): "Import seed" or
+ *  "Temporary seed". */
 bool ui_touch_seed_screen(char title[22]);
-/** The keyboard's chosen word: committed whole; the last word finishes the
- *  import (checksum, storage) as on the knob. */
-void ui_touch_seed_word(const char *word);
-/** DEL with nothing typed: the previous word is reopened, empty (on the
- *  first word: back to the 12/24 question). */
-void ui_touch_seed_back(void);
-/** The keyboard's CANCEL: the phrase so far is wiped, back to 12/24. */
+/** The flow's phrase, as BIP-39 word indices (12 or 24): committed into
+ *  MnemonicEntry word by word and finished as the knob finishes (checksum,
+ *  storage or the temporary seed). True if it was taken; false (bad words or
+ *  checksum, storage refused) leaves the import at its start. The caller
+ *  wipes its copy either way. */
+bool ui_touch_seed_import(const uint16_t *words, int n);
+/** The flow's EXIT: wiped, back to the main menu. */
 void ui_touch_seed_cancel(void);
 
 #endif /* UI_H */

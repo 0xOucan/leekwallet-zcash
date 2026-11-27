@@ -74,6 +74,10 @@ typedef struct {
 } OledScroll;
 OledScroll oled_core_scroll(void);
 
+/** What oled_set_lock_hold() said since the last clear, or -1. Touch boards
+ *  only; everywhere else always -1. */
+int oled_core_lock_hold(void);
+
 /** Five columns of a 5x7 glyph, bit 0 the top row. Unprintables render blank. */
 const uint8_t *font_5x7_glyph(char c);
 

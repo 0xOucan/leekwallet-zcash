@@ -64,6 +64,8 @@ int fake_oled_backlight_calls(void);
 /** What oled_set_scroll() said since the last clear: total (0 if none), and
  *  top and visible through the pointers (either may be NULL). */
 int fake_oled_scroll(int *top, int *visible);
+/** What oled_set_lock_hold() said since the last clear, or -1. */
+int fake_oled_lock_hold(void);
 
 /** Payload of the last oled_draw_qrcode(), or "" if none. */
 const char *fake_oled_qr_data(void);

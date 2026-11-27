@@ -109,7 +109,11 @@
 #define HINT_CHECK_ADDR       "X:BACK  TURN  OK:SCAN"
 /* Prose rows, not footers. */
 #define HINT_PRESS_ANY        "Push the knob"
+#if LEEK_HAS_TOUCH
+#define HINT_KEEP_HOLDING     "Keep holding"      /* the finger is on the padlock */
+#else
 #define HINT_KEEP_HOLDING     "Keep holding X"
+#endif
 
 #else /* four buttons: K1 UP, K2 DOWN, K3 CANCEL, K4 ACCEPT */
 

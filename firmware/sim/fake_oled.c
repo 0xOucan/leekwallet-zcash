@@ -46,6 +46,7 @@ static void blank_text(void)
 }
 
 static int scroll_top, scroll_visible, scroll_total;
+static int lock_hold = -1;
 
 void fake_oled_reset(void)
 {
@@ -67,6 +68,7 @@ void fake_oled_reset(void)
     qr_caption[0] = '\0';
     qr_fill = false;
     scroll_top = scroll_visible = scroll_total = 0;
+    lock_hold = -1;
 }
 
 void fake_oled_set_panel_rows(uint8_t rows) { panel_rows = rows; }
@@ -188,6 +190,9 @@ void oled_set_scroll(int top, int visible, int total)
     scroll_top = top; scroll_visible = visible; scroll_total = total;
 }
 
+void oled_set_lock_hold(int permille) { lock_hold = permille; }
+int fake_oled_lock_hold(void) { return lock_hold; }
+
 int fake_oled_scroll(int *top, int *visible)
 {
     if (top) *top = scroll_top;
@@ -198,6 +203,7 @@ int fake_oled_scroll(int *top, int *visible)
 esp_err_t oled_clear(void)
 {
     scroll_top = scroll_visible = scroll_total = 0;
+    lock_hold = -1;
     blank_text();
     memset(fb, 0, sizeof(fb));
     cursor_page = 0;

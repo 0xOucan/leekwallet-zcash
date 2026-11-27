@@ -796,3 +796,10 @@ $(BUILD)/test_pin_pad: test_pin_pad.c ../src/pin-pad.c ../src/pin-pad.h $(CRYPTO
 	$(CC) $(CFLAGS) $(TOUCH_WIDGET_FLAGS) -o $@ $(filter %.c,$^)
 $(BUILD)/test_seed_keys: test_seed_keys.c ../src/seed-keys.c ../src/seed-keys.h $(CRYPTO)/bip39_english.c $(CRYPTO)/memzero.c | $(BUILD)
 	$(CC) $(CFLAGS) $(TOUCH_WIDGET_FLAGS) -o $@ $(filter %.c,$^)
+
+# The touch seed flow: count, words (auto-advance), review with the checksum
+# (against trezor-crypto's mnemonic_check), edit from review, hold to import.
+TESTS += test_seed_flow
+all: $(BUILD)/test_seed_flow
+$(BUILD)/test_seed_flow: test_seed_flow.c host_stubs.c ../src/seed-flow.c ../src/seed-flow.h ../src/seed-keys.c ../src/seed-keys.h ../src/touch-ui.h $(CRYPTO_SRC) | $(BUILD)
+	$(CC) $(CFLAGS) $(TOUCH_WIDGET_FLAGS) -o $@ $(filter %.c,$^)

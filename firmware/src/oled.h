@@ -201,6 +201,14 @@ void oled_set_qr_fill(bool fill);
  */
 void oled_set_scroll(int top, int visible, int total);
 
+/**
+ * The lock screen's hold, 0..1000 of LOCK_HOLD_US (lock-hold.h). A touch
+ * panel draws it as a big padlock filling from the bottom in place of the
+ * text bar; everywhere else it is accepted and ignored, so the knob boards'
+ * lock screen is drawn exactly as before. Cleared by the next oled_clear().
+ */
+void oled_set_lock_hold(int permille);
+
 
 /** True once a panel answered at init; false on a headless board. */
 bool oled_present(void);
