@@ -528,13 +528,13 @@ static void seed_fn(const Band *b, const void *v)
         if (key == SEED_KEY_DEL && c->k->len) {
             /* Deleting a letter: the backspace arrow instead of "DEL". */
             const bool down = key == c->pressed;
-            draw_key(b, r.x, r.y, r.w, r.h, "", KEY_PLAIN, on, down);
+            draw_key(b, r.x, r.y, r.w, r.h, "", KEY_DANGER, on, down);
             if (b->y0 < r.y + r.h && b->y0 + b->rows > r.y)
                 draw_backspace(b, r.x + r.w / 2, r.y + r.h / 2,
-                               down ? wire.select_fg : wire.fg[OLED_ROLE_TEXT]);
+                               down ? wire.bg : wire.fg[OLED_ROLE_DANGER]);
             continue;
         }
-        /* EXIT, and BACK (DEL with nothing typed: leaves the word), are red. */
+        /* EXIT and BACK (DEL with nothing typed) are red, like the arrow above. */
         const bool red = key == SEED_KEY_CANCEL || key == SEED_KEY_DEL;
         const KeyStyle st = red ? KEY_DANGER : KEY_PLAIN;
         draw_key(b, r.x, r.y, r.w, r.h, seed_keys_key_label(c->k, key), st, on, key == c->pressed);
