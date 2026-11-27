@@ -1,0 +1,28 @@
+; OV5640 8-bit DVP, Y8: one byte of luma per PCLK while HREF is high.
+;
+; in_base is D0. Relative to it: D0..D7 are pins 0..7, VSYNC 8, HREF 9,
+; PCLK 10 (GP0..GP10 on the RP2350 touch board). Polarity as the sensor's
+; 0x4740 = 0x21 gives it: VSYNC pulses high before a frame, HREF is high on
+; a valid line, data is stable on PCLK's rising edge.
+;
+; The CPU restarts the machine at `start` for every frame and puts
+; (width - 1) in the TX FIFO, so each frame is entered at a VSYNC and a line
+; that came short cannot shift the next frame. Autopush at 32 bits, shifting
+; right: four pixels a word, the leftmost in the low byte.
+
+.program leek_dvp_y8
+public start:
+    pull block              ; width - 1
+    mov y, osr
+    wait 0 pin 8
+    wait 1 pin 8            ; VSYNC rising: a frame follows
+.wrap_target
+    wait 1 pin 9            ; HREF: a line
+    mov x, y
+pixel:
+    wait 0 pin 10
+    wait 1 pin 10           ; PCLK rising
+    in pins, 8
+    jmp x-- pixel
+    wait 0 pin 9            ; the line's end
+.wrap
