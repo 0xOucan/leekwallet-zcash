@@ -5,22 +5,24 @@
  * panel-color.c at 480x320) and driven by its touch layer (touch-ui.c), so
  * the gestures can be tried on the glass before the wallet itself is ported.
  * Nothing here holds a key: the QR is a fixed string, "Sign" signs nothing,
- * the PIN pad checks nothing and the seed keyboard stores nothing.
+ * the PIN pad checks nothing and the seed flow stores nothing.
  *
  * What it shows:
  *   - Main menu: a list longer than the screen (scrollbar), and LOCK as a
  *     padlock top right, held LOCK_HOLD_US (3 s) through a lock screen like
- *     ui.c's;
+ *     ui.c's, where a big padlock fills green as the hold goes on;
  *   - Sign a send: OK must be held 1.5 s ("HOLD SIGN" fills);
  *   - PIN pad: the shuffled pad, its order drawn from the RP2350 TRNG through
  *     random_buffer() and the entropy gate (compat/src/trng.c), new for every
  *     entry;
- *   - Seed word: the BIP-39 keyboard, twelve words;
+ *   - Seed word: the touch seed flow (seed-flow.h): 12 or 24, the keyboard
+ *     word by word (a suggestion moves on at once), the review with the
+ *     checksum, a word tapped to fix it, IMPORT held 1.5 s;
  *   - Settings: a scrolling list.
  *
- * Events are printed over USB serial ("EV ..."), and taps on the two
- * widgets as "PAD key" / "SEED key" with no key named: the pad's layout, the
- * digits and the words never leave the board.
+ * Events are printed over USB serial ("EV ..."), PIN pad taps as "PAD key"
+ * with no key named, the seed flow only as "SEED import" / "SEED exit": the
+ * pad's layout, the digits and the words never leave the board.
  */
 #include <stdio.h>
 #include <string.h>
@@ -37,6 +39,7 @@
 #include "oled-st7796.h"
 #include "pin-pad.h"
 #include "rand.h"
+#include "seed-flow.h"
 #include "seed-keys.h"
 #include "st7796.h"
 #include "touch-ft6336.h"
@@ -63,9 +66,7 @@ static const char *const set_items[] = {"Screen", "Language", "Auto lock", "PIN"
 /* The widgets' state. */
 static PinPad pad;
 static bool pad_unlock;          /* the pad is the unlock after a lock */
-static SeedKeys seed;
-static int seed_words;           /* how many were chosen; the words are not kept */
-#define SEED_TARGET 12
+static SeedFlow seed;
 static int64_t lock_hold_at;
 
 static TouchUi t;
@@ -101,6 +102,7 @@ static void draw_lock_hold(void)
     oled_draw_string(2, 0, "Keep holding");
     oled_draw_string(4, 0, bar);
     oled_draw_string(6, 0, "Let go to cancel");
+    oled_set_lock_hold((int)(held * 1000 / LOCK_HOLD_US));   /* the big padlock */
 }
 
 static Screen drawn = (Screen)-1;
@@ -113,9 +115,9 @@ static void draw(void)
         snprintf(status, sizeof status, "%s", pad_unlock ? "Any 4-8" : "Demo: 4-8");
         oled_st7796_draw_pin_pad(&pad, pad_unlock ? "Unlock" : "Enter PIN", status, -1, 0, ST7796_HEIGHT);
     } else if (screen == S_SEED) {
-        char tt[22];
-        snprintf(tt, sizeof tt, "Word %d/%d", seed_words + 1, SEED_TARGET);
-        oled_st7796_draw_seed_keys(&seed, tt, -1, 0, ST7796_HEIGHT);
+        oled_st7796_draw_seed_flow(&seed, seed_flow_hold_progress(&seed, (int64_t)time_us_64()),
+                                   0, ST7796_HEIGHT);
+        seed.dirty_y0 = seed.dirty_y1 = 0;
     } else {
         oled_clear();
         switch (screen) {
@@ -183,9 +185,10 @@ static void draw(void)
             break;
         case S_SEED_DONE:
             oled_set_role(OLED_ROLE_OK);
-            title("12 words (demo)");
+            title("Imported (demo)");
             oled_set_role(OLED_ROLE_AUTO);
-            oled_draw_string(3, 0, "Nothing was stored.");
+            oled_draw_string(3, 0, "Checksum good;");
+            oled_draw_string(4, 0, "nothing was stored.");
             oled_draw_string(7, 0, "X:BACK");
             break;
         default:
@@ -222,8 +225,7 @@ static void open_pin(bool unlock)
 
 static void open_seed(void)
 {
-    seed_keys_reset(&seed);
-    seed_words = 0;
+    seed_flow_begin(&seed);
     screen = S_SEED;
 }
 
@@ -288,81 +290,60 @@ static void handle(button_id_t b)
 
 /* ------------------------------------------------- the widgets' touches */
 
-static int widget_hit(int x, int y)
-{
-    return screen == S_PIN ? pin_pad_hit(x, y) : seed_keys_hit(x, y);
-}
-
-static void widget_rect(int key, int *y0, int *y1)
-{
-    if (screen == S_PIN) {
-        PinPadRect r;
-        pin_pad_key_rect(key, &r);
-        *y0 = r.y; *y1 = r.y + r.h;
-    } else {
-        SeedKeysRect r;
-        seed_keys_key_rect(key, &r);
-        *y0 = r.y; *y1 = r.y + r.h;
-    }
-}
-
 static void widget_redraw_key(int key, int lit)
 {
-    int y0, y1;
-    widget_rect(key, &y0, &y1);
-    if (screen == S_PIN) {
-        oled_st7796_draw_pin_pad(&pad, pad_unlock ? "Unlock" : "Enter PIN",
-                                 pad_unlock ? "Any 4-8" : "Demo: 4-8", lit, y0, y1);
-    } else {
-        char tt[22];
-        snprintf(tt, sizeof tt, "Word %d/%d", seed_words + 1, SEED_TARGET);
-        oled_st7796_draw_seed_keys(&seed, tt, lit, y0, y1);
-    }
+    PinPadRect r;
+    pin_pad_key_rect(key, &r);
+    oled_st7796_draw_pin_pad(&pad, pad_unlock ? "Unlock" : "Enter PIN",
+                             pad_unlock ? "Any 4-8" : "Demo: 4-8", lit, r.y, r.y + r.h);
 }
 
 static void widget_press(int key)
 {
-    if (screen == S_PIN) {
-        char pin[PIN_PAD_MAX_LEN + 1];
-        const PinPadAction a = pin_pad_press(&pad, key, pin);
-        printf("PAD key\n");   /* never which key: the layout is secret */
-        memzero(pin, sizeof pin);   /* the demo checks nothing */
-        if (a == PIN_PAD_SUBMIT) screen = pad_unlock ? S_MENU : S_PIN_DONE;
-        else if (a == PIN_PAD_CANCEL) screen = pad_unlock ? S_LOCKED : S_MENU;
-        if (a != PIN_PAD_NONE) draw();
-        else widget_redraw_key(key, -1);
-        return;
-    }
-    int word = -1;
-    const SeedKeysAction a = seed_keys_press(&seed, key, &word);
-    printf("SEED key\n");
-    if (a == SEED_KEYS_WORD) {
-        word = -1;
-        if (++seed_words >= SEED_TARGET) {
-            seed_keys_wipe(&seed);
-            screen = S_SEED_DONE;
-        }
-    } else if (a == SEED_KEYS_BACK) {
-        if (seed_words > 0) seed_words--;
-        else {
-            seed_keys_wipe(&seed);
-            screen = S_MENU;
-        }
-    } else if (a == SEED_KEYS_CANCEL) {
-        screen = S_MENU;
-    }
-    if (a != SEED_KEYS_NONE) draw();
+    char pin[PIN_PAD_MAX_LEN + 1];
+    const PinPadAction a = pin_pad_press(&pad, key, pin);
+    printf("PAD key\n");   /* never which key: the layout is secret */
+    memzero(pin, sizeof pin);   /* the demo checks nothing */
+    if (a == PIN_PAD_SUBMIT) screen = pad_unlock ? S_MENU : S_PIN_DONE;
+    else if (a == PIN_PAD_CANCEL) screen = pad_unlock ? S_LOCKED : S_MENU;
+    if (a != PIN_PAD_NONE) draw();
     else widget_redraw_key(key, -1);
 }
 
-/* One touch sample on a widget screen: light the key under the finger, act
+/* The seed flow takes its touches whole (taps, the review's drag, the
+ * IMPORT hold) and says which rows changed. */
+static void seed_sample(bool down, int x, int y)
+{
+    if (down && touch_ui_ignoring(&t)) return;
+    const int64_t now = (int64_t)time_us_64();
+    const SeedFlowEvent e = seed_flow_touch(&seed, down, x, y, now);
+    if (e == SEED_FLOW_IMPORT) {
+        printf("SEED import\n");   /* never the words */
+        seed_flow_wipe(&seed);       /* the wallet would hand them to ui_touch_seed_import() */
+        screen = S_SEED_DONE;
+        draw();
+        return;
+    }
+    if (e == SEED_FLOW_CANCEL) {
+        printf("SEED exit\n");
+        screen = S_MENU;
+        draw();
+        return;
+    }
+    if (seed.dirty_y0 < seed.dirty_y1) {
+        oled_st7796_draw_seed_flow(&seed, seed_flow_hold_progress(&seed, now), seed.dirty_y0, seed.dirty_y1);
+        seed.dirty_y0 = seed.dirty_y1 = 0;
+    }
+}
+
+/* One touch sample on the PIN pad: light the key under the finger, act
  * on lift if the finger is still on it. The touch guards come from touch-ui
  * (fed the same samples): nothing that began before the screen counts. */
 static void widget_sample(bool down, int x, int y)
 {
     if (down) {
         if (touch_ui_ignoring(&t)) return;
-        const int key = widget_hit(x, y);
+        const int key = pin_pad_hit(x, y);
         if (key != widget_key) {
             const int old = widget_key;
             widget_key = key;
@@ -441,7 +422,9 @@ int main(void)
         const int64_t now = (int64_t)time_us_64();
         const bool widget = is_widget(screen);
         touch_ui_sample(&t, &s, down, x, y, now, &e);
-        if (widget) {
+        if (screen == S_SEED) {
+            seed_sample(down, x, y);
+        } else if (widget) {
             widget_sample(down, x, y);
         } else {
             bool redraw = false;
@@ -467,9 +450,11 @@ int main(void)
                 printf("LOCKED (demo)\n");
                 screen = S_LOCKED;
                 draw();
-            } else if (at - lock_drawn_at > 250000) {
+            } else if (at - lock_drawn_at > 40000) {
+                /* Advance the big padlock: its rows only. */
                 lock_drawn_at = at;
-                draw();   /* advance the bar */
+                oled_set_lock_hold((int)((at - lock_hold_at) * 1000 / LOCK_HOLD_US));
+                oled_st7796_flush_lock_hold();
             }
         }
 

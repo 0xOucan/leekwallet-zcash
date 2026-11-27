@@ -21,6 +21,7 @@
 
 #include "esp_err.h"
 #include "pin-pad.h"
+#include "seed-flow.h"
 #include "seed-keys.h"
 #include "touch-ui.h"
 
@@ -30,6 +31,13 @@ void oled_st7796_set_hold(TouchHoldTarget target, int permille);
 
 /** Redraw only the rows the hold's fill is in. */
 esp_err_t oled_st7796_flush_hold(void);
+
+/** Redraw panel rows [y0, y1) of the oled-core screen. */
+esp_err_t oled_st7796_flush_rows(int y0, int y1);
+
+/** Redraw only the lock screen's big padlock (oled_set_lock_hold()): 128
+ *  rows, ~50 ms at 20 MHz, so it can follow the 3 s hold smoothly. */
+esp_err_t oled_st7796_flush_lock_hold(void);
 
 /** The PIN pad, rows [y0, y1) (0, ST7796_HEIGHT for all). `status` is the
  *  line under the dots ("Tries: 3"), may be NULL; `pressed` the key under the
@@ -41,5 +49,11 @@ esp_err_t oled_st7796_draw_pin_pad(const PinPad *p, const char *title, const cha
  *  ("Word 3/24"); the typed prefix is the second. */
 esp_err_t oled_st7796_draw_seed_keys(const SeedKeys *k, const char *title, int pressed,
                                      int y0, int y1);
+
+/** The touch seed flow (seed-flow.h), rows [y0, y1): the count buttons, the
+ *  keyboard under "Word N of M", or the review with its checksum line, the
+ *  marked words, the scrollbar and HOLD IMPORT filling to `permille`
+ *  (seed_flow_hold_progress(), -1 for none). Words are drawn, never logged. */
+esp_err_t oled_st7796_draw_seed_flow(const SeedFlow *f, int permille, int y0, int y1);
 
 #endif /* LEEK_OLED_ST7796_H */

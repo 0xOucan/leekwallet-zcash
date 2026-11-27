@@ -161,23 +161,48 @@ void oled_st7796_set_hold(TouchHoldTarget target, int permille)
 #define LOCK_X       (W - 38)
 #define LOCK_Y       4
 
+/* A padlock 28s wide and 32s tall with its top-left at (x, y): a ring for
+ * the shackle (its lower half hidden by the body), a body that fills green
+ * from the bottom with `permille`, a keyhole. s = 1 is the title-row icon,
+ * s = 4 the lock screen's. */
+static void draw_padlock(const Band *b, int x, int y, int s, int permille)
+{
+    if (b->y0 >= y + 32 * s || b->y0 + b->rows <= y) return;
+    const uint16_t ink = wire.fg[OLED_ROLE_ACCENT];
+    const int cx = x + 14 * s, cy = y + 9 * s;
+    disc(b, cx, cy, 8 * s, 5 * s, ink);
+    fill(b, cx - 8 * s, cy, 3 * s, 6 * s, ink);
+    fill(b, cx + 5 * s + 1, cy, 3 * s, 6 * s, ink);
+    const int bx = x, by = y + 14 * s, bw = 28 * s, bh = 18 * s, t = 2 * s;
+    fill(b, bx, by, bw, bh, wire.bg);
+    frame(b, bx, by, bw, bh, t, ink);
+    const int fh = (bh - 2 * t) * permille / 1000;
+    if (fh > 0) fill(b, bx + t, by + bh - t - fh, bw - 2 * t, fh, wire.fg[OLED_ROLE_GOOD]);
+    fill(b, bx + 12 * s, by + 6 * s, 4 * s, 6 * s, permille >= 500 ? wire.bg : ink);   /* keyhole */
+}
+
 static void draw_lock(const Band *b, int permille)
 {
     if (b->y0 >= LOCK_CLEAR_H) return;
     fill(b, LOCK_CLEAR_X, 0, W - LOCK_CLEAR_X, LOCK_CLEAR_H, wire.bg);
-    const uint16_t ink = wire.fg[OLED_ROLE_ACCENT];
-    /* Shackle: a ring, its lower half hidden by the body drawn over it. */
-    const int cx = LOCK_X + 14, cy = LOCK_Y + 9;
-    disc(b, cx, cy, 8, 5, ink);
-    fill(b, cx - 8, cy, 3, 6, ink);
-    fill(b, cx + 6, cy, 3, 6, ink);
-    /* Body, filling from the bottom while held. */
-    const int bx = LOCK_X, by = LOCK_Y + 14, bw = 28, bh = 18;
-    fill(b, bx, by, bw, bh, wire.bg);
-    frame(b, bx, by, bw, bh, 2, ink);
-    const int fh = (bh - 4) * permille / 1000;
-    if (fh > 0) fill(b, bx + 2, by + bh - 2 - fh, bw - 4, fh, wire.fg[OLED_ROLE_GOOD]);
-    fill(b, bx + 12, by + 6, 4, 6, permille >= 500 ? wire.bg : ink);   /* keyhole */
+    draw_padlock(b, LOCK_X, LOCK_Y, 1, permille);
+}
+
+/* The lock screen on glass: under "Keep holding" (row 2), a big padlock
+ * that fills as the hold goes on, in place of the knob's text bar, and the
+ * screen's last line under it. */
+#define BIGLOCK_Y0    122                      /* below row 2 */
+#define BIGLOCK_S     4                        /* 112 x 128 px */
+#define BIGLOCK_Y     (BIGLOCK_Y0 + 8)
+#define BIGLOCK_NOTE  "Let go to cancel"
+
+static void draw_lock_hold(const Band *b, int permille)
+{
+    if (b->y0 + b->rows <= BIGLOCK_Y0) return;
+    fill(b, 0, BIGLOCK_Y0, W, H - BIGLOCK_Y0, wire.bg);
+    draw_padlock(b, (W - 28 * BIGLOCK_S) / 2, BIGLOCK_Y, BIGLOCK_S, permille);
+    text_in(b, 0, BIGLOCK_Y + 32 * BIGLOCK_S + 4, W, H - (BIGLOCK_Y + 32 * BIGLOCK_S + 4), BIGLOCK_NOTE,
+            wire.fg[OLED_ROLE_DIM]);
 }
 
 typedef struct { int x0, x1; const char *label; bool primary; bool hold; } Button;
@@ -282,7 +307,9 @@ static esp_err_t flush_rows(int y0, int y1)
     };
     /* The padlock while it is offered, and under the finger holding it
      * even once the lock screen has replaced the menu. */
-    const bool lock = !picture && (touch_ui_lock_icon(&ts) || hold_target == TOUCH_HOLD_LOCK);
+    const int lock_hold = picture ? -1 : oled_core_lock_hold();
+    const bool lock = !picture && lock_hold < 0 &&
+                      (touch_ui_lock_icon(&ts) || hold_target == TOUCH_HOLD_LOCK);
     const OledScroll sc = picture ? (OledScroll){0} : oled_core_scroll();
 
     for (int y = y0; y < y1; y += BAND_ROWS) {
@@ -295,6 +322,7 @@ static esp_err_t flush_rows(int y0, int y1)
             draw_button(&b, &btn[1], hold_target == TOUCH_HOLD_OK ? hold_permille : 0);
         }
         if (lock) draw_lock(&b, hold_target == TOUCH_HOLD_LOCK ? hold_permille : 0);
+        if (lock_hold >= 0) draw_lock_hold(&b, lock_hold);
         draw_scroll(&b, sc);
         st7796_write_rows((uint16_t)y, (uint16_t)rows, band);
     }
@@ -303,6 +331,15 @@ static esp_err_t flush_rows(int y0, int y1)
 }
 
 esp_err_t oled_flush(void) { return flush_rows(0, H); }
+
+esp_err_t oled_st7796_flush_rows(int y0, int y1)
+{
+    if (y0 < 0) y0 = 0;
+    if (y1 > H) y1 = H;
+    return y0 < y1 ? flush_rows(y0, y1) : ESP_OK;
+}
+
+esp_err_t oled_st7796_flush_lock_hold(void) { return flush_rows(BIGLOCK_Y, BIGLOCK_Y + 32 * BIGLOCK_S); }
 
 esp_err_t oled_st7796_flush_hold(void)
 {
@@ -417,11 +454,36 @@ static void seed_fn(const Band *b, const void *v)
     const SeedCtx *c = v;
     const int ix = SEED_KEYS_INFO_X, iy = SEED_KEYS_INFO_Y, iw = SEED_KEYS_INFO_W, ih = SEED_KEYS_INFO_H;
     frame(b, ix, iy, iw, ih, 1, wire.rule);
-    if (c->title) text(b, ix + 4, iy + 6, c->title, wire.fg[OLED_ROLE_DIM], ix + 2, ix + iw - 2);
+    if (c->title) {
+        /* One line if it fits, else two, split at the space that balances
+         * them best ("Word 12 of 24" -> "Word 12" / "of 24"). */
+        const int fit = (iw - 8) / panel_font_spleen16x32.w;
+        const int n = (int)strlen(c->title);
+        if (n <= fit) {
+            text(b, ix + 4, iy + 6, c->title, wire.fg[OLED_ROLE_DIM], ix + 2, ix + iw - 2);
+        } else {
+            int best = -1, best_len = 1000;
+            for (int i = 1; i < n; i++) {
+                if (c->title[i] != ' ') continue;
+                const int a = i, z = n - i - 1, m = a > z ? a : z;
+                if (a <= fit && z <= fit && m < best_len) { best = i; best_len = m; }
+            }
+            char l1[24] = {0};
+            const char *l2 = "";
+            if (best > 0 && best < (int)sizeof l1) {
+                memcpy(l1, c->title, (size_t)best);
+                l2 = c->title + best + 1;
+            } else {
+                snprintf(l1, sizeof l1, "%s", c->title);
+            }
+            text(b, ix + 4, iy + 2, l1, wire.fg[OLED_ROLE_DIM], ix + 2, ix + iw - 2);
+            text(b, ix + 4, iy + 31, l2, wire.fg[OLED_ROLE_DIM], ix + 2, ix + iw - 2);
+        }
+    }
     char shown[SEED_KEYS_WORD_MAX + 2];
     strcpy(shown, c->k->prefix);
     if (c->k->len < SEED_KEYS_WORD_MAX) strcat(shown, "_");
-    text(b, ix + 4, iy + 52, shown, wire.fg[OLED_ROLE_TEXT], ix + 2, ix + iw - 2);
+    text(b, ix + 4, iy + 62, shown, wire.fg[OLED_ROLE_TEXT], ix + 2, ix + iw - 2);
     for (int key = 0; key < SEED_KEYS_COUNT; key++) {
         SeedKeysRect r;
         if (!seed_keys_key_rect(key, &r)) continue;
@@ -446,6 +508,89 @@ esp_err_t oled_st7796_draw_seed_keys(const SeedKeys *k, const char *title, int p
 {
     const SeedCtx c = {k, title, pressed};
     return draw_widget(seed_fn, &c, y0, y1);
+}
+
+/* The whole touch seed flow (seed-flow.h). */
+typedef struct {
+    const SeedFlow *f;
+    int permille;
+} FlowCtx;
+
+static void flow_fn(const Band *b, const void *v)
+{
+    const FlowCtx *c = v;
+    const SeedFlow *f = c->f;
+    SeedKeysRect r;
+    switch (f->phase) {
+    case SEED_FLOW_COUNT:
+        text_in(b, 0, 16, W, 40, "How many words?", wire.fg[OLED_ROLE_ACCENT]);
+        seed_flow_key_rect(f, SEED_FLOW_KEY_12, &r);
+        draw_key(b, r.x, r.y, r.w, r.h, "12 words", KEY_PLAIN, true, f->lit == SEED_FLOW_KEY_12);
+        seed_flow_key_rect(f, SEED_FLOW_KEY_24, &r);
+        draw_key(b, r.x, r.y, r.w, r.h, "24 words", KEY_PLAIN, true, f->lit == SEED_FLOW_KEY_24);
+        seed_flow_key_rect(f, SEED_FLOW_KEY_EXIT, &r);
+        draw_key(b, r.x, r.y, r.w, r.h, "EXIT", KEY_DANGER, true, f->lit == SEED_FLOW_KEY_EXIT);
+        return;
+    case SEED_FLOW_WORDS: {
+        char title[24];
+        seed_flow_title(f, title);
+        const SeedCtx sc = {&f->keys, title, f->lit};
+        seed_fn(b, &sc);
+        return;
+    }
+    case SEED_FLOW_REVIEW:
+        break;
+    }
+    /* REVIEW. The header says what the checksum says, and nothing more: a
+     * bad one cannot name the wrong word, so every word is marked. */
+    if (f->checksum_ok) text_in(b, 0, 4, W, 36, "Checksum OK", wire.fg[OLED_ROLE_GOOD]);
+    else text_in(b, 0, 4, W, 36, "Bad checksum: recheck", wire.fg[OLED_ROLE_DANGER]);
+    for (int i = 0; i < f->count; i++) {
+        if (!seed_flow_key_rect(f, SEED_FLOW_KEY_CELL0 + i, &r)) continue;
+        if (b->y0 >= r.y + r.h || b->y0 + b->rows <= r.y) continue;
+        const bool lit = f->lit == SEED_FLOW_KEY_CELL0 + i;
+        fill(b, r.x, r.y, r.w, r.h, lit ? wire.select_bg : wire.gray[6]);
+        frame(b, r.x, r.y, r.w, r.h, 2, f->recheck[i] ? wire.fg[OLED_ROLE_WARN] : wire.gray[16]);
+        char num[12];
+        snprintf(num, sizeof num, "%2d", i + 1);
+        const int ty = r.y + (r.h - panel_font_spleen16x32.h) / 2;
+        text(b, r.x + 8, ty, num, lit ? wire.select_fg : wire.fg[OLED_ROLE_DIM], r.x, r.x + r.w);
+        const char *w = seed_keys_word(f->words[i]);
+        text(b, r.x + 8 + 3 * panel_font_spleen16x32.w, ty, w ? w : "?",
+             lit ? wire.select_fg : wire.fg[OLED_ROLE_TEXT], r.x, r.x + r.w);
+    }
+    const int rows = seed_flow_review_rows(f);
+    if (rows > SEED_FLOW_ROWS_SHOWN) {
+        const int y0 = SEED_FLOW_CELL_Y0,
+                  len = SEED_FLOW_ROWS_SHOWN * (SEED_FLOW_CELL_H + SEED_FLOW_CELL_GAPY) - SEED_FLOW_CELL_GAPY;
+        const int thumb = len * SEED_FLOW_ROWS_SHOWN / rows;
+        const int y = y0 + (len - thumb) * f->review_top / (rows - SEED_FLOW_ROWS_SHOWN);
+        fill(b, SCROLL_X, y0, SCROLL_W, len, wire.gray[10]);
+        fill(b, SCROLL_X, y, SCROLL_W, thumb, wire.fg[OLED_ROLE_ACCENT]);
+    }
+    seed_flow_key_rect(f, SEED_FLOW_KEY_EXIT, &r);
+    draw_key(b, r.x, r.y, r.w, r.h, "EXIT", KEY_DANGER, true, f->lit == SEED_FLOW_KEY_EXIT);
+    seed_flow_key_rect(f, SEED_FLOW_KEY_IMPORT, &r);
+    if (!f->checksum_ok) {
+        draw_key(b, r.x, r.y, r.w, r.h, "IMPORT", KEY_PLAIN, false, false);
+        return;
+    }
+    /* Held, like every protected approval: the bar fills from the left. */
+    if (b->y0 >= r.y + r.h || b->y0 + b->rows <= r.y) return;
+    const char *label = "HOLD IMPORT";
+    const int fx = r.x + r.w * (c->permille < 0 ? 0 : c->permille) / 1000;
+    fill(b, r.x, r.y, r.w, r.h, wire.bg);
+    if (fx > r.x) fill(b, r.x, r.y, fx - r.x, r.h, wire.select_bg);
+    frame(b, r.x, r.y, r.w, r.h, 2, wire.select_bg);
+    const int tx = r.x + (r.w - text_w(label)) / 2, ty = r.y + (r.h - panel_font_spleen16x32.h) / 2;
+    text(b, tx, ty, label, wire.select_fg, r.x, fx);
+    text(b, tx, ty, label, wire.fg[OLED_ROLE_TEXT], fx, r.x + r.w);
+}
+
+esp_err_t oled_st7796_draw_seed_flow(const SeedFlow *f, int permille, int y0, int y1)
+{
+    const FlowCtx c = {f, permille};
+    return draw_widget(flow_fn, &c, y0, y1);
 }
 
 /* ------------------------------------------------------------ the rest */

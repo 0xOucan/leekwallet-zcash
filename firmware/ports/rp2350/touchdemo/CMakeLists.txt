@@ -19,7 +19,7 @@ add_executable(leek_touchdemo
     ../drivers/st7796.c ../drivers/oled-st7796.c ../drivers/touch-ft6336.c
     ${FW}/src/oled-core.c ${FW}/src/font5x7.c ${FW}/src/qrcode.c
     ${FW}/src/panel-color.c ${FW}/src/touch-ui.c ${FW}/src/fonts/spleen16x32.c
-    ${FW}/src/pin-pad.c ${FW}/src/seed-keys.c
+    ${FW}/src/pin-pad.c ${FW}/src/seed-keys.c ${FW}/src/seed-flow.c
     # the random path: trezor-crypto's random_buffer -> entropy gate -> TRNG
     ${FW}/src/rand_esp32.c ${FW}/src/entropy.c ../compat/src/trng.c
     ${TZ}/sha2.c ${TZ}/memzero.c ${TZ}/bip39_english.c)
