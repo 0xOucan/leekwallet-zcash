@@ -99,7 +99,7 @@ bool touch_ui_footer(const TouchScreen *s, char left[TOUCH_UI_LABEL_MAX + 1],
     const bool r = label_after(text, "OK:", rbuf);
     if (!l && !r) return false;
     /* Leave out what a touch makes redundant (see touch-ui.h). */
-    const bool show_l = l && !(s->lock_key && strcmp(lbuf, "LOCK") == 0);
+    const bool show_l = l && !(s->lock_icon && strcmp(lbuf, "LOCK") == 0);
     const bool show_r = r && !(touch_ui_selected_page(s) >= 0 && !touch_ui_protected(s));
     if (left && show_l) strcpy(left, lbuf);
     if (right && show_r) strcpy(right, rbuf);
@@ -109,6 +109,21 @@ bool touch_ui_footer(const TouchScreen *s, char left[TOUCH_UI_LABEL_MAX + 1],
 bool touch_ui_has_footer(const TouchScreen *s)
 {
     return touch_ui_footer(s, NULL, NULL);
+}
+
+bool touch_ui_lock_icon(const TouchScreen *s)
+{
+    if (!s->lock_icon || !s->glyphs || s->qr_shown) return false;
+    char text[OLED_CHARS_PER_LINE + 2];
+    row_text(s, OLED_PAGES - 1, text, sizeof text);
+    const char *x = strstr(text, "X:LOCK");
+    return x && (x == text || x[-1] == ' ') && (x[6] == '\0' || x[6] == ' ');
+}
+
+bool touch_ui_hold_button(const TouchScreen *s)
+{
+    char right[TOUCH_UI_LABEL_MAX + 1];
+    return touch_ui_footer(s, NULL, right) && right[0] && touch_ui_protected(s);
 }
 
 bool touch_ui_protected(const TouchScreen *s)
@@ -147,13 +162,16 @@ static void tap(TouchUi *t, const TouchScreen *s, int x, int y, TouchEvents *out
         else if (x >= w - w / 4) push(out, BUTTON_ACCEPT);
         return;
     }
+    if (x >= w - TOUCH_UI_LOCK_W && y < TOUCH_UI_LOCK_H && touch_ui_lock_icon(s)) {
+        return;   /* the padlock is held, never tapped */
+    }
     const int page = touch_ui_page_at(t, y);
     char left[TOUCH_UI_LABEL_MAX + 1], right[TOUCH_UI_LABEL_MAX + 1];
     if (page == OLED_PAGES - 1 && touch_ui_footer(s, left, right)) {
         if (x < w / 2) {
             if (left[0]) push(out, BUTTON_CANCEL);
-        } else if (right[0]) {
-            push(out, BUTTON_ACCEPT);
+        } else if (right[0] && !touch_ui_protected(s)) {
+            push(out, BUTTON_ACCEPT);   /* a protected OK is held instead */
         }
         return;
     }
@@ -173,14 +191,81 @@ static void tap(TouchUi *t, const TouchScreen *s, int x, int y, TouchEvents *out
 static void swipe(TouchUi *t, int dx, int dy, TouchEvents *out)
 {
     if (abs(dx) > abs(dy)) {
-        if (dx > 0) push(out, BUTTON_CANCEL);   /* right: back */
-        return;                                 /* left: nothing, never OK */
+        return;   /* sideways: nothing; back and OK are buttons (touch-ui.h) */
     }
     /* Finger up moves the list up, so the selection moves down. */
     int steps = abs(dy) / pitch(t);
     if (steps < 1) steps = 1;
     if (steps > OLED_PAGES) steps = OLED_PAGES;
     for (int i = 0; i < steps; i++) push(out, dy < 0 ? BUTTON_DOWN : BUTTON_UP);
+}
+
+/* Is (x, y) on what the hold is on? A finger that leaves it cancels. */
+static bool on_hold_button(const TouchUi *t, int x, int y)
+{
+    return touch_ui_page_at(t, y) == OLED_PAGES - 1 && y < t->panel.height + TOUCH_UI_TAP_SLOP &&
+           x >= t->panel.width / 2 && x < t->panel.width + TOUCH_UI_TAP_SLOP;
+}
+
+static bool on_lock_icon(const TouchUi *t, int x, int y)
+{
+    return x >= t->panel.width - TOUCH_UI_LOCK_W && x < t->panel.width + TOUCH_UI_TAP_SLOP &&
+           y >= -TOUCH_UI_TAP_SLOP && y < TOUCH_UI_LOCK_H;
+}
+
+static bool on_target(const TouchUi *t, int x, int y)
+{
+    return t->hold_target == TOUCH_HOLD_LOCK ? on_lock_icon(t, x, y) : on_hold_button(t, x, y);
+}
+
+static int64_t hold_us(const TouchUi *t)
+{
+    return t->hold_target == TOUCH_HOLD_LOCK ? LOCK_HOLD_US : TOUCH_UI_HOLD_US;
+}
+
+void touch_ui_screen_changed(TouchUi *t, int64_t now_us)
+{
+    t->have_screen = true;
+    t->screen_at = now_us;
+    t->pending_page = -1;
+    if (t->down && t->hold_live && t->hold_target == TOUCH_HOLD_LOCK && !t->lock_handed_off) {
+        /* The lock screen this gesture opened: the hold goes on under it. */
+        t->lock_handed_off = true;
+        return;
+    }
+    t->hold_live = false;
+    if (t->down) t->ignore = true;
+}
+
+bool touch_ui_ignoring(const TouchUi *t)
+{
+    return t->down && t->ignore;
+}
+
+bool touch_ui_cancel_held(const TouchUi *t)
+{
+    return t->down && t->hold && t->hold_live && t->hold_target == TOUCH_HOLD_LOCK;
+}
+
+int touch_ui_hold_progress(const TouchUi *t, int64_t now_us)
+{
+    if (!t->down || !t->hold) return -1;
+    if (t->hold_fired) return 1000;
+    if (!t->hold_live) return -1;
+    const int64_t held = now_us - t->hold_t0;
+    if (held <= 0) return 0;
+    if (held >= hold_us(t)) return 1000;
+    return (int)(held * 1000 / hold_us(t));
+}
+
+TouchHoldTarget touch_ui_hold_target(const TouchUi *t, int64_t now_us)
+{
+    return touch_ui_hold_progress(t, now_us) < 0 ? TOUCH_HOLD_NONE : (TouchHoldTarget)t->hold_target;
+}
+
+bool touch_ui_holding(const TouchUi *t)
+{
+    return t->down && t->hold && t->hold_live;
 }
 
 void touch_ui_sample(TouchUi *t, const TouchScreen *s, bool pressed, int x, int y,
@@ -193,14 +278,51 @@ void touch_ui_sample(TouchUi *t, const TouchScreen *s, bool pressed, int x, int 
             t->y0 = t->y = y;
             t->t0 = now_us;
             t->pending_page = -1;   /* a new touch overrides an old tap */
+            t->hold = t->hold_live = t->hold_fired = false;
+            t->hold_target = TOUCH_HOLD_NONE;
+            /* Too soon after a screen change: meant for the last one. */
+            t->ignore = t->have_screen && now_us - t->screen_at < TOUCH_UI_SETTLE_US;
+            if (!t->ignore && !s->qr_shown) {
+                if (on_lock_icon(t, x, y) && y >= 0 && x < t->panel.width && touch_ui_lock_icon(s)) {
+                    t->hold_target = TOUCH_HOLD_LOCK;
+                } else if (on_hold_button(t, x, y) && touch_ui_hold_button(s)) {
+                    t->hold_target = TOUCH_HOLD_OK;
+                }
+            }
+            t->lock_handed_off = false;
+            if (t->hold_target != TOUCH_HOLD_NONE) {
+                t->hold = t->hold_live = true;
+                t->hold_t0 = now_us;
+            }
+            /* The padlock is the knob's X held down: CANCEL now opens the
+             * lock screen, which then watches touch_ui_cancel_held(). */
+            if (t->hold_target == TOUCH_HOLD_LOCK) push(out, BUTTON_CANCEL);
         } else {
             t->x = x;
             t->y = y;
+        }
+        if (t->ignore || !t->hold_live) return;
+        if (!on_target(t, x, y)) {
+            t->hold_live = false;   /* slid off: cancelled, nothing fires */
+            return;
+        }
+        /* The lock is timed by ui.c's lock screen, as for the knob; here
+         * the hold only stays live (and reports its progress). */
+        if (t->hold_target == TOUCH_HOLD_OK && now_us - t->hold_t0 >= hold_us(t)) {
+            t->hold_live = false;
+            t->hold_fired = true;
+            push(out, BUTTON_ACCEPT);
         }
         return;
     }
     if (!t->down) return;
     t->down = false;
+    if (t->ignore || t->hold) {
+        /* An ignored touch, or a hold (fired or not): the lift does nothing. */
+        t->ignore = false;
+        t->hold = t->hold_live = false;
+        return;
+    }
 
     const int dx = t->x - t->x0, dy = t->y - t->y0;
     const int64_t held = now_us - t->t0;

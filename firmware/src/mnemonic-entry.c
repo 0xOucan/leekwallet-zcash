@@ -357,6 +357,15 @@ MnemonicEntryResult mnemonic_entry_accept(MnemonicEntry *e)
     return MNEMONIC_ENTRY_CONTINUE;
 }
 
+MnemonicEntryResult mnemonic_entry_commit_word(MnemonicEntry *e, const char *word)
+{
+    if (!word || e->current_word >= e->target_words || mnemonic_find_word(word) < 0) {
+        return MNEMONIC_ENTRY_CONTINUE;
+    }
+    e->in_group = false;
+    return commit_word(e, word);
+}
+
 bool mnemonic_entry_back(MnemonicEntry *e)
 {
     /* Inside a block, BACK is "wrong block" - undoing a navigation step must

@@ -191,6 +191,24 @@ void oled_set_qr_caption(const char *text);
  */
 void oled_set_qr_fill(bool fill);
 
+/**
+ * The list on screen is a window onto a longer one: items [top, top +
+ * visible) of `total` are shown. A touch panel draws a thin scrollbar on its
+ * right edge from it, the way a phone does; everywhere else it is accepted
+ * and ignored, so the OLEDs and the colour kit draw exactly what they drew
+ * before. Nothing is drawn when everything fits (total <= visible). Cleared
+ * by the next oled_clear(), so a screen calls it on every render.
+ */
+void oled_set_scroll(int top, int visible, int total);
+
+/**
+ * The lock screen's hold, 0..1000 of LOCK_HOLD_US (lock-hold.h). A touch
+ * panel draws it as a big padlock filling from the bottom in place of the
+ * text bar; everywhere else it is accepted and ignored, so the knob boards'
+ * lock screen is drawn exactly as before. Cleared by the next oled_clear().
+ */
+void oled_set_lock_hold(int permille);
+
 
 /** True once a panel answered at init; false on a headless board. */
 bool oled_present(void);

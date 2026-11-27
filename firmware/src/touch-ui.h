@@ -23,15 +23,28 @@
  *     the row that is already selected opens it.
  *   - Swipe up or down: DOWN or UP, one step per row of travel, the way a
  *     list scrolls under a finger. On a value screen this is the knob.
- *   - Swipe right: CANCEL (back).
+ *   - No sideways swipe does anything: going back is the BACK button, going
+ *     forward a row or the OK button, never a gesture a sleeve can make
+ *     (the user's decision, 2026-11-26).
  *   - The hint row at the bottom is drawn as buttons, labelled from the hint
  *     itself: "X:REJECT  OK:SIGN" gives REJECT on the left (CANCEL) and SIGN
  *     on the right (ACCEPT). A missing button's half does nothing. Buttons a
  *     touch makes redundant are left out:
  *       - OK on a list that is not protected: tapping the row opens it, so
  *         "X:BACK  TURN  OK:SEL" on a menu shows BACK only;
- *       - LOCK when the board has a lock key (TouchScreen.lock_key), the
- *         way a phone locks from its side key.
+ *       - LOCK when the board locks from a screen icon
+ *         (TouchScreen.lock_icon): a padlock in the title row's right
+ *         corner (TOUCH_UI_LOCK_W x TOUCH_UI_LOCK_H) takes its place, and
+ *         it is the knob's X:LOCK exactly: held for LOCK_HOLD_US
+ *         (lock-hold.h), the same hold and the same lock_device() path.
+ *         Touching it sends the CANCEL that opens ui.c's SCREEN_LOCK_HOLD;
+ *         while the finger stays on it touch_ui_cancel_held() is true, which
+ *         the board reports as the Cancel key held down (button_is_pressed),
+ *         so the lock screen locks once the hold is long enough and goes
+ *         back to the menu if the finger lifts or slides off first. One
+ *         gesture is one hold: it survives the lock screen appearing (the
+ *         only screen change it is allowed), and nothing is added up across
+ *         two touches. touch_ui_hold_progress() fills the padlock's ring.
  *     So a plain menu shows BACK, or nothing at all on the main menu, and
  *     both buttons appear only where a decision has to be confirmed.
  *
@@ -41,8 +54,18 @@
  * A knob press is a deliberate act; a tap can be a pocket or a sleeve. So on
  * a protected screen (one whose title asks to sign, send, approve, confirm,
  * wipe, erase or reveal), a tap on a row only moves the selection, never
- * opens it, and the only ACCEPT is the OK button. Elsewhere a tap on a row
- * opens it, which is what makes menus quick.
+ * opens it, and the only ACCEPT is the OK button - held, not tapped: the
+ * finger has to stay on it for TOUCH_UI_HOLD_US while a bar fills inside it
+ * (touch_ui_hold_progress()), and ACCEPT fires once, the moment it is full,
+ * with the finger still down. Lifting or sliding off before then cancels
+ * with no event. Elsewhere a tap on a row opens it, which is what makes
+ * menus quick.
+ *
+ * Two more guards, against a tap meant for the previous screen (a double
+ * tap, or a finger still down when a confirmation replaces the review):
+ * call touch_ui_screen_changed() whenever a different screen is drawn, and
+ *   - a touch that began before that is ignored until it is lifted;
+ *   - a touch that begins within TOUCH_UI_SETTLE_US after it is ignored.
  *
  * Pure: samples and screen snapshots in, button ids out. No I/O, no clock of
  * its own (times are passed in), so the host suite drives it directly.
@@ -54,13 +77,21 @@
 #include <stdint.h>
 
 #include "button.h"
+#include "lock-hold.h"
 
 /** What the translator needs to know about the screen right now. */
 typedef struct {
     const uint8_t *glyphs;   /* oled_core_glyphs(): [8][128], char at column, or 0 */
     bool qr_shown;           /* a QR code fills the panel: rows mean nothing */
-    bool lock_key;           /* the board locks from a hardware key, so no LOCK button */
+    bool lock_icon;          /* LOCK is a padlock icon in the title row, not a footer button */
 } TouchScreen;
+
+/** What a hold is on. */
+typedef enum {
+    TOUCH_HOLD_NONE,
+    TOUCH_HOLD_OK,     /* the right footer button: ACCEPT, TOUCH_UI_HOLD_US */
+    TOUCH_HOLD_LOCK,   /* the lock icon: CANCEL at once, then held, LOCK_HOLD_US */
+} TouchHoldTarget;
 
 /** Panel geometry: the UI's eight rows spread over `height` panel rows. */
 typedef struct {
@@ -80,6 +111,12 @@ typedef struct {
 #define TOUCH_UI_TAP_MAX_US    700000  /* and lasts less than this */
 #define TOUCH_UI_SWIPE_MIN     40      /* a swipe travels at least this */
 #define TOUCH_UI_PENDING_US    600000  /* how long a tap waits for its row */
+#define TOUCH_UI_HOLD_US       1500000 /* hold OK this long on a protected screen */
+#define TOUCH_UI_SETTLE_US     300000  /* touches ignored after a screen change */
+
+/* The lock icon's touch target, at the top right of the panel. */
+#define TOUCH_UI_LOCK_W        64
+#define TOUCH_UI_LOCK_H        48
 
 typedef struct {
     TouchPanel panel;
@@ -90,6 +127,18 @@ typedef struct {
     /* a tapped row waiting to become the selection, then be opened */
     int pending_page;      /* -1: none */
     int64_t pending_until;
+    /* the screen-change guards */
+    bool have_screen;
+    int64_t screen_at;     /* when the current screen appeared */
+    bool ignore;           /* this gesture is ignored until it is lifted */
+    /* hold to confirm: the gesture began on a protected screen's OK, or on
+       the lock icon */
+    bool hold;             /* this gesture is a hold (no tap at release) */
+    int hold_target;       /* TouchHoldTarget */
+    bool hold_live;        /* still on the button, not yet fired */
+    bool hold_fired;
+    bool lock_handed_off;  /* the lock screen has appeared under this hold */
+    int64_t hold_t0;
 } TouchUi;
 
 void touch_ui_init(TouchUi *t, int width, int height);
@@ -118,6 +167,40 @@ bool touch_ui_footer(const TouchScreen *s, char left[TOUCH_UI_LABEL_MAX + 1],
 
 /** True if row 7 holds a hint line, drawn as buttons. */
 bool touch_ui_has_footer(const TouchScreen *s);
+
+/** True if the right footer button must be held (a protected screen's OK). */
+bool touch_ui_hold_button(const TouchScreen *s);
+
+/** True if the padlock is drawn in the title row (see "The gestures"). */
+bool touch_ui_lock_icon(const TouchScreen *s);
+
+/**
+ * Tell the translator a different screen was just drawn (not a selection
+ * moving on the same screen). Drops a pending tap and a hold, ignores the
+ * touch in progress, and starts the TOUCH_UI_SETTLE_US lockout.
+ */
+void touch_ui_screen_changed(TouchUi *t, int64_t now_us);
+
+/**
+ * How full the hold bar is, 0..1000, or -1 if no hold is in progress. While
+ * touch_ui_holding() is true the loop should keep sampling and redrawing the
+ * footer (it only changes the bar), so the fill grows under the finger.
+ */
+int touch_ui_hold_progress(const TouchUi *t, int64_t now_us);
+bool touch_ui_holding(const TouchUi *t);
+
+/** What the hold in progress is on (TOUCH_HOLD_NONE when progress is -1),
+ *  so the backend fills the right thing: the OK button or the padlock. */
+TouchHoldTarget touch_ui_hold_target(const TouchUi *t, int64_t now_us);
+
+/** True while the touch in progress is being ignored (it began before the
+ *  screen, or inside the settle time). A native widget that reads touches
+ *  itself (the PIN pad) feeds the samples here too and obeys this. */
+bool touch_ui_ignoring(const TouchUi *t);
+
+/** True while a lock gesture's finger is still on the padlock: the board's
+ *  button_is_pressed(BUTTON_CANCEL), what ui.c's lock screen polls. */
+bool touch_ui_cancel_held(const TouchUi *t);
 
 /**
  * Feed one touch sample: `pressed` with a position, or released (x, y are

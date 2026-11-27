@@ -777,11 +777,29 @@ clean:
 # swipes, the Back/OK footer, and the guard on approval screens.
 TESTS += test_touch_ui
 all: $(BUILD)/test_touch_ui
-$(BUILD)/test_touch_ui: test_touch_ui.c ../src/touch-ui.c ../src/touch-ui.h | $(BUILD)
-	$(CC) $(CFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=all -DLEEK_HOST_TEST -o $@ $(filter %.c,$^)
+$(BUILD)/test_touch_ui: test_touch_ui.c ../src/touch-ui.c ../src/touch-ui.h ../src/lock-hold.h | $(BUILD)
+	$(CC) $(CFLAGS) -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -DLEEK_HOST_TEST -o $@ $(filter %.c,$^)
 
 # The footer hints on the touch board: the knob's words, read as buttons.
 TESTS += test_hints_touch
 all: $(BUILD)/test_hints_touch
 $(BUILD)/test_hints_touch: test_hints.c ../src/hints.h ../src/board.h ../src/boards/rp2350t.h | $(BUILD)
 	$(CC) $(CFLAGS) -DLEEK_BOARD_RP2350T -o $@ $(filter %.c,$^)
+
+# The touch board's own widgets, pure, under the sanitizers and -Werror: the
+# shuffled PIN pad (uniformity against a fake RNG, the wipe) and the seed-word
+# keyboard (prefix filtering, every BIP-39 word reachable).
+TOUCH_WIDGET_FLAGS := -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -DLEEK_HOST_TEST
+TESTS += test_pin_pad test_seed_keys
+all: $(BUILD)/test_pin_pad $(BUILD)/test_seed_keys
+$(BUILD)/test_pin_pad: test_pin_pad.c ../src/pin-pad.c ../src/pin-pad.h $(CRYPTO)/memzero.c | $(BUILD)
+	$(CC) $(CFLAGS) $(TOUCH_WIDGET_FLAGS) -o $@ $(filter %.c,$^)
+$(BUILD)/test_seed_keys: test_seed_keys.c ../src/seed-keys.c ../src/seed-keys.h $(CRYPTO)/bip39_english.c $(CRYPTO)/memzero.c | $(BUILD)
+	$(CC) $(CFLAGS) $(TOUCH_WIDGET_FLAGS) -o $@ $(filter %.c,$^)
+
+# The touch seed flow: count, words (auto-advance), review with the checksum
+# (against trezor-crypto's mnemonic_check), edit from review, hold to import.
+TESTS += test_seed_flow
+all: $(BUILD)/test_seed_flow
+$(BUILD)/test_seed_flow: test_seed_flow.c host_stubs.c ../src/seed-flow.c ../src/seed-flow.h ../src/seed-keys.c ../src/seed-keys.h ../src/touch-ui.h $(CRYPTO_SRC) | $(BUILD)
+	$(CC) $(CFLAGS) $(TOUCH_WIDGET_FLAGS) -o $@ $(filter %.c,$^)

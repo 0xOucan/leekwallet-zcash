@@ -73,9 +73,11 @@
 #define LEEK_HAS_CAMERA         0   /* until the PIO capture is ported */
 #define LEEK_HAS_ZCASH          1
 #define LEEK_HAS_SDCARD         0   /* until the SD driver is ported */
-/* The PWR key (AXP2101) locks, like a phone's side key, so the main menu
-   draws no LOCK button. Reading it is still being brought up. */
-#define BOARD_HAS_LOCK_KEY      1
+/* Lock from the screen: the main menu's LOCK is a padlock icon in the title
+   row's top-right corner (touch-ui.h, TOUCH_UI_LOCK_W x _H), not a footer
+   button. A tap on it is the knob's X:LOCK. (The PWR key belongs to the
+   AXP2101 and restarts the board; it does not lock.) */
+#define BOARD_LOCK_ICON         1
 #define LEEK_HAS_BLE            0   /* the RP2350 has no radio */
 #define LEEK_HAS_USB            1
 #define LEEK_VAULT_ON_SD        0

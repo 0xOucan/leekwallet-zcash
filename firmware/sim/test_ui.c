@@ -30,6 +30,7 @@
 #include "button.h"
 bool fake_protocol_rx_enabled(void);
 #include "mnemonic-entry.h"
+#include "bip39.h"
 #include "text-entry.h"
 #include "memzero.h"
 #include "leek-wallet.h"
@@ -369,6 +370,132 @@ static void test_import_rejects_bad_checksum(void)
     CHECK(wallet_get_status().wallet_count == 1,
           "an invalid phrase was stored (%u wallets)",
           wallet_get_status().wallet_count);
+}
+
+/* ============================================================================
+ * Touch hand-off (ui.h): the RP2350's native PIN pad and seed keyboard hand
+ * their results to the same screens the knob drives.
+ * ============================================================================ */
+
+static void test_touch_pin_handoff(void)
+{
+    printf("== touch: a whole PIN from the pad unlocks, costs attempts, wipes\n");
+    boot_device();
+    CHECK(pin_set("54321"), "setup: could not set a PIN");
+    pin_lock();
+    go(SCREEN_PIN_UNLOCK);
+
+    char title[22] = {0};
+    CHECK(ui_touch_pin_screen(title) && strcmp(title, "Enter PIN") == 0,
+          "unlock title \"%s\"", title);
+
+    /* Too short or not digits: nothing happens, no attempt spent. */
+    ui_touch_pin_submit("123");
+    ui_touch_pin_submit("12a45");
+    CHECK(pin_get_remaining_attempts() == 3, "a refused submit cost an attempt");
+    CHECK(ui__pin_cursor_for_test() == 0, "a refused submit left digits");
+
+    /* Wrong: one attempt, the field cleared. */
+    ui_touch_pin_submit("99999");
+    ui_render();
+    CHECK(ui_get_screen() == SCREEN_PIN_UNLOCK, "a wrong PIN let the user in");
+    CHECK(pin_get_remaining_attempts() == 2, "%d attempts left, expected 2",
+          pin_get_remaining_attempts());
+    CHECK(ui__pin_cursor_for_test() == 0, "the wrong digits were left in the field");
+
+    /* Right: in. */
+    ui_touch_pin_submit("54321");
+    ui_render();
+    CHECK(ui_get_screen() == SCREEN_MAIN_MENU, "the right PIN did not unlock (screen %d)",
+          ui_get_screen());
+    CHECK(!ui_touch_pin_screen(NULL), "the menu claims to be a PIN screen");
+    const char *e = ui__pin_entry_for_test();
+    bool clean = true;
+    for (int i = 0; i <= PIN_MAX_LENGTH; i++) if (e[i]) clean = false;
+    CHECK(clean, "the PIN field kept the digits");
+
+    /* Cancel on unlock: out to the splash, no attempt. */
+    pin_lock();
+    go(SCREEN_PIN_UNLOCK);
+    ui_touch_pin_cancel();
+    CHECK(ui_get_screen() == SCREEN_BOOT, "CANCEL did not leave (screen %d)", ui_get_screen());
+    CHECK(pin_get_remaining_attempts() == 3, "CANCEL cost an attempt");
+
+    /* Setup: two entries, the second titled Confirm. */
+    boot_device();
+    go(SCREEN_PIN_SETUP);
+    CHECK(ui_touch_pin_screen(title) && strcmp(title, "Set New PIN") == 0, "setup title \"%s\"", title);
+    ui_touch_pin_cancel();
+    CHECK(ui_get_screen() == SCREEN_PIN_SETUP, "CANCEL left the first PIN setup");
+    ui_touch_pin_submit("2468");
+    ui_render();
+    CHECK(ui_touch_pin_screen(title) && strcmp(title, "Confirm PIN") == 0, "confirm title \"%s\"", title);
+    ui_touch_pin_submit("2468");
+    ui_render();
+    CHECK(ui_get_screen() == SCREEN_MAIN_MENU, "setup did not finish (screen %d)", ui_get_screen());
+    CHECK(pin_verify("2468"), "the PIN set is not the one typed");
+}
+
+static int bip39_index(const char *w)
+{
+    for (int i = 0; i < 2048; i++) if (!strcmp(BIP39_WORDLIST_ENGLISH[i], w)) return i;
+    return -1;
+}
+
+static void test_touch_seed_handoff(void)
+{
+    printf("== touch: the seed flow's phrase imports through MnemonicEntry\n");
+    boot_unlocked_with_seed();
+    go(SCREEN_MNEMONIC_ENTRY);
+    char title[22] = {0};
+    CHECK(ui_touch_seed_screen(title) && strcmp(title, "Import seed") == 0, "title \"%s\"", title);
+
+    uint16_t w[24];
+    for (int i = 0; i < 12; i++) w[i] = (uint16_t)bip39_index("abandon");
+    const unsigned before = wallet_get_status().wallet_count;
+
+    /* Bad checksum, a wrong count, a non-word: refused, nothing stored,
+     * nothing left in the entry, back at its start. */
+    CHECK(!ui_touch_seed_import(w, 12), "a bad checksum was taken");
+    CHECK(!ui_touch_seed_import(w, 13), "13 words were taken");
+    w[3] = 4000;
+    CHECK(!ui_touch_seed_import(w, 12), "a non-word was taken");
+    w[3] = (uint16_t)bip39_index("abandon");
+    CHECK(wallet_get_status().wallet_count == before, "a refused phrase was stored");
+    CHECK(ui__entry_for_test()->word_count == 0 && ui__entry_for_test()->words[0][0] == 0,
+          "the refused words were left in the entry");
+    CHECK(ui__entry_choosing_length_for_test(), "not back at the start of the import");
+
+    /* A good phrase: stored, as the knob's import stores it. */
+    w[11] = (uint16_t)bip39_index("about");
+    CHECK(ui_touch_seed_import(w, 12), "a valid phrase was refused");
+    ui_render();
+    CHECK(wallet_get_status().wallet_count == before + 1, "not stored: %u wallets, was %u",
+          wallet_get_status().wallet_count, before);
+    CHECK(!ui_touch_seed_import(w, 12), "imported again off the import screen");
+
+    /* EXIT: back to the menu. */
+    go(SCREEN_MNEMONIC_ENTRY);
+    ui_touch_seed_cancel();
+    CHECK(ui_get_screen() == SCREEN_MAIN_MENU, "EXIT left the import open (screen %d)", ui_get_screen());
+}
+
+static void test_lists_report_their_scroll(void)
+{
+    printf("== lists tell the panel their window (a touch panel's scrollbar)\n");
+    boot_unlocked_with_seed();
+    go(SCREEN_SETTINGS);
+    int top = -1, visible = -1;
+    const int total = fake_oled_scroll(&top, &visible);
+    CHECK(total > 3 && visible == 3 && top == 0, "settings: %d of %d from %d", visible, total, top);
+    for (int i = 0; i < total; i++) press(BUTTON_DOWN);
+    fake_oled_scroll(&top, &visible);
+    CHECK(top == total - 3, "at the bottom the window starts at %d, expected %d", top, total - 3);
+    go(SCREEN_MAIN_MENU);
+    CHECK(fake_oled_scroll(NULL, &visible) > 0 && visible == 3, "the main menu reports no window");
+    /* A screen that is not a list says nothing. */
+    go(SCREEN_PIN_CHANGE);
+    CHECK(fake_oled_scroll(NULL, NULL) == 0, "a PIN screen reports a list");
 }
 
 /* ============================================================================
@@ -3277,12 +3404,16 @@ static void test_the_hold_shows_progress(void)
     ui_render();
     CHECK_SCREEN(fake_oled_contains("[") && !fake_oled_contains("#"),
                  "the bar was not empty at the start of the hold");
+    CHECK(fake_oled_lock_hold() == 0, "the touch padlock starts at %d", fake_oled_lock_hold());
 
     fake_clock_advance_us(LOCK_HOLD_US / 2);
     ui_render();
     CHECK_SCREEN(fake_oled_contains("########") &&
                  !fake_oled_contains("################"),
                  "the bar was not half full half way through the hold");
+    /* The same progress for a touch panel's padlock (oled_set_lock_hold()). */
+    CHECK(fake_oled_lock_hold() == 500, "the touch padlock is at %d half way",
+          fake_oled_lock_hold());
 
     fake_button_release();
 }
@@ -4175,6 +4306,9 @@ int main(void)
     test_boot_splash_blanks();
     test_pin_unlock_idles_to_splash();
 
+    test_touch_pin_handoff();
+    test_touch_seed_handoff();
+    test_lists_report_their_scroll();
     test_import_word_count_prompt();
     test_import_back_from_first_character();
     test_import_reaches_word_24();
