@@ -406,6 +406,33 @@ static void draw_key(const Band *b, int x, int y, int w, int h, const char *labe
     text_in(b, x, y, w, h, label, ink);
 }
 
+/* The delete key's icon, a "backspace" arrow pointing left (the way text is
+ * deleted in a left-to-right word; BIP-39 words are always typed that way):
+ * a pentagon outline 2 px thick with an X inside, centred on (cx, cy). */
+static void draw_backspace(const Band *b, int cx, int cy, uint16_t ink)
+{
+    const int hh = 11, tip = 11, bw = 22;     /* half height, tip length, body */
+    const int x0 = cx - (tip + bw) / 2;       /* the point */
+    const int x1 = x0 + tip + bw;             /* the right edge */
+    for (int dy = -hh; dy <= hh; dy++) {
+        const int y = cy + dy;
+        const int ady = dy < 0 ? -dy : dy;
+        const int left = x0 + ady * tip / hh;
+        if (ady >= hh - 1) {
+            fill(b, left, y, x1 - left, 1, ink);           /* top and bottom */
+        } else {
+            fill(b, left, y, 2, 1, ink);                   /* slanted side */
+            fill(b, x1 - 2, y, 2, 1, ink);                 /* right side */
+        }
+    }
+    /* The X, in the body. */
+    const int xc = x0 + tip + bw / 2 - 1, r = 5;
+    for (int d = -r; d <= r; d++) {
+        fill(b, xc + d, cy + d, 2, 1, ink);
+        fill(b, xc + d, cy - d, 2, 1, ink);
+    }
+}
+
 typedef struct {
     const PinPad *p;
     const char *title, *status;
@@ -498,7 +525,18 @@ static void seed_fn(const Band *b, const void *v)
             draw_key(b, r.x, r.y, r.w, r.h, seed_keys_key_label(c->k, key), st, true, key == c->pressed);
             continue;
         }
-        const KeyStyle st = key == SEED_KEY_CANCEL ? KEY_DANGER : KEY_PLAIN;
+        if (key == SEED_KEY_DEL && c->k->len) {
+            /* Deleting a letter: the backspace arrow instead of "DEL". */
+            const bool down = key == c->pressed;
+            draw_key(b, r.x, r.y, r.w, r.h, "", KEY_PLAIN, on, down);
+            if (b->y0 < r.y + r.h && b->y0 + b->rows > r.y)
+                draw_backspace(b, r.x + r.w / 2, r.y + r.h / 2,
+                               down ? wire.select_fg : wire.fg[OLED_ROLE_TEXT]);
+            continue;
+        }
+        /* EXIT, and BACK (DEL with nothing typed: leaves the word), are red. */
+        const bool red = key == SEED_KEY_CANCEL || key == SEED_KEY_DEL;
+        const KeyStyle st = red ? KEY_DANGER : KEY_PLAIN;
         draw_key(b, r.x, r.y, r.w, r.h, seed_keys_key_label(c->k, key), st, on, key == c->pressed);
     }
 }
