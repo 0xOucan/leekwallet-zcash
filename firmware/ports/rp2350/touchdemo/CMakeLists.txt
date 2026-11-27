@@ -17,6 +17,7 @@ set(TZ ${FW}/components/trezor-crypto)
 add_executable(leek_touchdemo
     main.c
     ../drivers/st7796.c ../drivers/oled-st7796.c ../drivers/touch-ft6336.c
+    ../look/look.c ../look/look-art.c
     ${FW}/src/oled-core.c ${FW}/src/font5x7.c ${FW}/src/qrcode.c
     ${FW}/src/panel-color.c ${FW}/src/touch-ui.c ${FW}/src/fonts/spleen16x32.c
     ${FW}/src/pin-pad.c ${FW}/src/seed-keys.c ${FW}/src/seed-flow.c
@@ -25,7 +26,7 @@ add_executable(leek_touchdemo
     ${TZ}/sha2.c ${TZ}/memzero.c ${TZ}/bip39_english.c)
 # compat/include last: only esp_random.h and leek_hw_rng.h are wanted from it,
 # the shim's esp_log.h / esp_err.h / freertos/ come first.
-target_include_directories(leek_touchdemo PRIVATE shim ../drivers ${FW}/src ${TZ}
+target_include_directories(leek_touchdemo PRIVATE shim ../drivers ../look ${FW}/src ${TZ}
     ../compat/include)
 target_compile_definitions(leek_touchdemo PRIVATE LEEK_BOARD_RP2350T=1 LEEK_HW_RNG_HOOKS=1
     USE_BIP39_CACHE=0 USE_BIP32_CACHE=0)
