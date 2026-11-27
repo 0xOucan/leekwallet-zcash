@@ -1,0 +1,409 @@
+/*
+ * The RP2350 touch board's input: button.h on the FT6336, through
+ * touch-ui.c, and the native PIN pad and seed flow handed to ui.c through
+ * its ui_touch_* hooks. See touch-board.h for who runs what.
+ *
+ * Nothing here logs a key, a digit, a word or the pad's layout.
+ */
+#include "touch-board.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
+
+#include "board.h"
+#include "button.h"
+#include "esp_err.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "memzero.h"
+#include "oled-core.h"
+#include "oled-st7796.h"
+#include "oled.h"
+#include "pin-pad.h"
+#include "pin.h"
+#include "rand.h"
+#include "seed-flow.h"
+#include "st7796.h"
+#include "touch-ft6336.h"
+#include "touch-ui.h"
+#include "ui.h"
+
+static const char *TAG = "touch";
+
+#define BUTTON_QUEUE_LEN 32
+#define SAMPLE_QUEUE_LEN 64
+#define POLL_MS          10
+#define TOUCH_TASK_STACK 2048
+
+typedef struct {
+    bool down;
+    int16_t x, y;
+    int64_t t;
+} Sample;
+
+static QueueHandle_t button_queue;
+static QueueHandle_t sample_queue;
+static volatile bool poke_pending;
+
+/* ----------------------------------------------- UI task state, only */
+
+typedef enum { MODE_TEXT, MODE_PIN, MODE_SEED } Mode;
+
+static TouchUi t;
+static Mode mode = MODE_TEXT;
+static int last_screen = -1;
+
+static PinPad pad;
+static char pad_title[22];
+static bool pad_new_entry = true;
+static int pad_key = -1;            /* the key under the finger, lit */
+
+static SeedFlow seed;
+static bool seed_new_flow = true;
+
+static TouchHoldTarget shown_hold = TOUCH_HOLD_NONE;
+static int shown_permille = -1;
+static bool boot_tap_down;
+
+static void post(button_id_t id)
+{
+    const button_event_t e = {.id = id, .timestamp = esp_timer_get_time()};
+    if (xQueueSend(button_queue, &e, 0) != pdTRUE) {
+        ESP_LOGW(TAG, "button queue full, event dropped");
+    }
+}
+
+static void post_all(const TouchEvents *e)
+{
+    for (int i = 0; i < e->n; i++) post(e->ev[i]);
+}
+
+static TouchScreen snapshot(void)
+{
+    if (mode != MODE_TEXT) {
+        /* A widget is not a text screen: no rows, no footer, no hold. */
+        return (TouchScreen){.glyphs = NULL, .qr_shown = true, .lock_icon = false};
+    }
+    bool inverted = false;
+    return (TouchScreen){.glyphs = oled_core_glyphs(),
+                         .qr_shown = oled_core_last_qr(&inverted) != NULL,
+                         .lock_icon = BOARD_LOCK_ICON};
+}
+
+/* ------------------------------------------------------------ PIN pad */
+
+static const char *pad_status(char buf[22])
+{
+    if (ui_get_screen() == SCREEN_PIN_SETUP ||
+        (ui_get_screen() == SCREEN_PIN_CHANGE && strcmp(pad_title, "Current PIN") != 0)) {
+        snprintf(buf, 22, "%d to %d digits", PIN_MIN_LENGTH, PIN_MAX_LENGTH);
+    } else {
+        snprintf(buf, 22, "Tries: %d", (int)pin_get_remaining_attempts());
+    }
+    return buf;
+}
+
+static void pad_draw(int lit, int y0, int y1)
+{
+    char status[22];
+    oled_st7796_draw_pin_pad(&pad, pad_title, pad_status(status), lit, y0, y1);
+}
+
+static void pad_draw_key(int key, int lit)
+{
+    PinPadRect r;
+    if (pin_pad_key_rect(key, &r)) pad_draw(lit, r.y, r.y + r.h);
+}
+
+static void pad_press(int key)
+{
+    char pin[PIN_PAD_MAX_LEN + 1];
+    const PinPadAction a = pin_pad_press(&pad, key, pin);
+    if (a == PIN_PAD_SUBMIT) {
+        /* A new entry, a new layout: after a wrong PIN, and for "Confirm". */
+        pad_new_entry = true;
+        ui_touch_pin_submit(pin);
+        memzero(pin, sizeof pin);
+        ui_invalidate();
+        return;
+    }
+    memzero(pin, sizeof pin);
+    if (a == PIN_PAD_CANCEL) {
+        pad_new_entry = true;
+        ui_touch_pin_cancel();
+        ui_invalidate();
+        return;
+    }
+    pad_draw(-1, 0, ST7796_HEIGHT);   /* the dots and the key states */
+}
+
+static void pad_sample(const Sample *s)
+{
+    if (s->down) {
+        if (touch_ui_ignoring(&t)) return;
+        const int key = pin_pad_hit(s->x, s->y);
+        if (key != pad_key) {
+            const int old = pad_key;
+            pad_key = key;
+            if (old >= 0) pad_draw_key(old, -1);
+            if (key >= 0) pad_draw_key(key, key);
+        }
+        return;
+    }
+    if (pad_key >= 0) {
+        const int key = pad_key;
+        pad_key = -1;
+        pad_press(key);
+    }
+}
+
+/* ---------------------------------------------------------- seed flow */
+
+static void seed_sample(const Sample *s)
+{
+    if (s->down && touch_ui_ignoring(&t)) return;
+    const SeedFlowEvent e = seed_flow_touch(&seed, s->down, s->x, s->y, s->t);
+    if (e == SEED_FLOW_IMPORT) {
+        const bool ok = ui_touch_seed_import(seed.words, seed.count);
+        seed_flow_wipe(&seed);
+        if (!ok) {
+            ESP_LOGW(TAG, "seed import refused; the flow starts over");
+        }
+        seed_new_flow = true;
+        ui_invalidate();
+        return;
+    }
+    if (e == SEED_FLOW_CANCEL) {
+        seed_flow_wipe(&seed);
+        seed_new_flow = true;
+        ui_touch_seed_cancel();
+        ui_invalidate();
+        return;
+    }
+    if (seed.dirty_y0 < seed.dirty_y1) {
+        oled_st7796_draw_seed_flow(&seed, seed_flow_hold_progress(&seed, s->t), seed.dirty_y0,
+                                   seed.dirty_y1);
+        seed.dirty_y0 = seed.dirty_y1 = 0;
+    }
+}
+
+/* -------------------------------------------------------- text screens */
+
+static void text_sample(const Sample *s)
+{
+    TouchScreen snap = snapshot();
+    TouchEvents e = {.n = 0};
+    /* The splash is a picture with no rows and no buttons: any tap that
+     * is not a leftover from the last screen dismisses it (OK). */
+    const bool boot = ui_get_screen() == SCREEN_BOOT;
+    if (boot && s->down && !t.down) boot_tap_down = true;
+    const bool ignoring = touch_ui_ignoring(&t);
+    touch_ui_sample(&t, &snap, s->down, s->x, s->y, s->t, &e);
+    if (s->down && touch_ui_ignoring(&t)) boot_tap_down = false;
+    if (boot) {
+        if (!s->down && boot_tap_down && !ignoring) post(BUTTON_ACCEPT);
+        if (!s->down) boot_tap_down = false;
+        return;
+    }
+    post_all(&e);
+}
+
+static void hold_feedback(void)
+{
+    const int64_t now = esp_timer_get_time();
+    const TouchHoldTarget ht = mode == MODE_TEXT ? touch_ui_hold_target(&t, now) : TOUCH_HOLD_NONE;
+    const int pm = ht == TOUCH_HOLD_NONE ? -1 : touch_ui_hold_progress(&t, now) / 25 * 25;
+    if (ht != shown_hold || pm != shown_permille) {
+        oled_st7796_set_hold(ht, pm < 0 ? 0 : pm);
+        if (mode == MODE_TEXT) oled_st7796_flush_hold();
+        shown_hold = ht;
+        shown_permille = pm;
+    }
+}
+
+void touch_board_service(void)
+{
+    poke_pending = false;
+    Sample s;
+    while (xQueueReceive(sample_queue, &s, 0) == pdTRUE) {
+        if (mode == MODE_TEXT) {
+            text_sample(&s);
+            continue;
+        }
+        /* Fed to touch_ui too, for its guards: a touch that began on the
+         * previous screen, or inside the settle time, is ignored. */
+        TouchScreen snap = snapshot();
+        TouchEvents ignored = {.n = 0};
+        touch_ui_sample(&t, &snap, s.down, s.x, s.y, s.t, &ignored);
+        if (mode == MODE_PIN) pad_sample(&s);
+        else seed_sample(&s);
+    }
+    hold_feedback();
+}
+
+/* ------------------------------------------------------------- flush */
+
+void touch_board_flush(bool overlay)
+{
+    const int screen = (int)ui_get_screen();
+    char title[22] = "";
+    Mode m = MODE_TEXT;
+    if (!overlay && ui_touch_pin_screen(title)) m = MODE_PIN;
+    else if (!overlay && ui_touch_seed_screen(title)) m = MODE_SEED;
+
+    bool changed = screen != last_screen || m != mode;
+    const int64_t now = esp_timer_get_time();
+
+    if (m == MODE_PIN) {
+        if (changed || pad_new_entry || strcmp(title, pad_title) != 0) {
+            /* A fresh layout for every entry, from the TRNG through the
+             * entropy gate (random_buffer, src/rand_esp32.c). */
+            pin_pad_begin(&pad, PIN_MIN_LENGTH, PIN_MAX_LENGTH, random_buffer);
+            snprintf(pad_title, sizeof pad_title, "%s", title);
+            pad_new_entry = false;
+            changed = true;
+        }
+        mode = m;
+        pad_key = -1;
+        pad_draw(-1, 0, ST7796_HEIGHT);
+    } else if (m == MODE_SEED) {
+        if (changed || seed_new_flow) {
+            seed_flow_begin(&seed);
+            seed_new_flow = false;
+            changed = true;
+        }
+        mode = m;
+        oled_st7796_draw_seed_flow(&seed, seed_flow_hold_progress(&seed, now), 0, ST7796_HEIGHT);
+        seed.dirty_y0 = seed.dirty_y1 = 0;
+    } else {
+        if (mode == MODE_PIN) {
+            pin_pad_wipe(&pad);
+            pad_new_entry = true;
+        } else if (mode == MODE_SEED) {
+            seed_flow_wipe(&seed);
+            seed_new_flow = true;
+        }
+        mode = m;
+        if (changed) {
+            oled_st7796_set_hold(TOUCH_HOLD_NONE, 0);
+            shown_hold = TOUCH_HOLD_NONE;
+            shown_permille = -1;
+        }
+        if (!changed && screen == SCREEN_LOCK_HOLD) {
+            /* Only the big padlock moves: 128 rows instead of 320. */
+            oled_st7796_flush_lock_hold();
+        } else {
+            oled_flush();
+        }
+    }
+
+    last_screen = screen;
+    if (changed) touch_ui_screen_changed(&t, esp_timer_get_time());
+
+    if (mode == MODE_TEXT) {
+        TouchScreen snap = snapshot();
+        TouchEvents e = {.n = 0};
+        touch_ui_on_frame(&t, &snap, esp_timer_get_time(), &e);
+        post_all(&e);   /* handled on the next turn of ui_task() */
+    }
+}
+
+/* ------------------------------------------------- the touch task */
+
+static void touch_task(void *arg)
+{
+    (void)arg;
+    bool delivered_down = false;   /* the last sample the UI got was "down" */
+    TickType_t wake = xTaskGetTickCount();
+    for (;;) {
+        vTaskDelayUntil(&wake, pdMS_TO_TICKS(POLL_MS));
+        int x = 0, y = 0;
+        const bool down = touch_ft6336_read(&x, &y);
+        if (!down && !delivered_down) continue;   /* idle: nothing to say */
+        const Sample s = {.down = down, .x = (int16_t)x, .y = (int16_t)y,
+                          .t = esp_timer_get_time()};
+        if (xQueueSend(sample_queue, &s, 0) != pdTRUE) {
+            /* The UI is busy (a key derivation). Moves are dropped; a lift
+             * is retried next poll, so no gesture is left hanging. */
+            continue;
+        }
+        delivered_down = down;
+        if (!poke_pending) {
+            poke_pending = true;
+            const button_event_t e = {.id = BUTTON_NONE, .timestamp = s.t};
+            if (xQueueSend(button_queue, &e, 0) != pdTRUE) poke_pending = false;
+        }
+    }
+}
+
+/* ------------------------------------------------------------ button.h */
+
+esp_err_t button_init(void)
+{
+    button_queue = xQueueCreate(BUTTON_QUEUE_LEN, sizeof(button_event_t));
+    sample_queue = xQueueCreate(SAMPLE_QUEUE_LEN, sizeof(Sample));
+    if (!button_queue || !sample_queue) return ESP_ERR_NO_MEM;
+    touch_ui_init(&t, ST7796_WIDTH, ST7796_HEIGHT);
+    if (!touch_ft6336_init()) {
+        /* Carry on: the protocol still answers, and nothing can be
+         * approved without a touch anyway. */
+        ESP_LOGE(TAG, "FT6336 touch panel not found on I2C1");
+    }
+    if (xTaskCreate(touch_task, "touch", TOUCH_TASK_STACK, NULL, 6, NULL) != pdPASS) {
+        return ESP_ERR_NO_MEM;
+    }
+    return ESP_OK;
+}
+
+void button_drain(void)
+{
+    if (!button_queue) return;
+    /* Presses made during a long operation are not replayed, and the touch
+     * in progress is ignored until it is lifted. */
+    xQueueReset(button_queue);
+    xQueueReset(sample_queue);
+    poke_pending = false;
+    touch_ui_screen_changed(&t, esp_timer_get_time());
+    pad_key = -1;
+}
+
+QueueHandle_t button_get_queue(void)
+{
+    return button_queue;
+}
+
+bool button_is_pressed(button_id_t id)
+{
+    /* Only Cancel can be "held": the padlock under the finger. */
+    return id == BUTTON_CANCEL && touch_ui_cancel_held(&t);
+}
+
+static bool knob_reversed;
+void button_set_knob_reversed(bool reversed) { knob_reversed = reversed; }
+bool button_knob_reversed(void) { return knob_reversed; }
+
+const char *button_get_name(button_id_t id)
+{
+    switch (id) {
+    case BUTTON_K1: return "K1";
+    case BUTTON_K2: return "K2";
+    case BUTTON_K3: return "K3";
+    case BUTTON_K4: return "K4";
+    default: return "NONE";
+    }
+}
+
+const char *button_get_action_name(button_id_t id)
+{
+    switch (id) {
+    case BUTTON_UP: return "UP";
+    case BUTTON_DOWN: return "DOWN";
+    case BUTTON_CANCEL: return "CANCEL";
+    case BUTTON_ACCEPT: return "ACCEPT";
+    default: return "NONE";
+    }
+}

@@ -80,6 +80,9 @@
 #include "esp_random.h"
 #include "nvs.h"
 #include "nvs_flash.h"
+#if LEEK_HAS_TOUCH && !defined(LEEK_HOST_TEST)
+#include "touch-board.h"   /* ports/rp2350/firmware */
+#endif
 
 /* For WiFi/BLE/USB testing - conditionally included */
 #ifdef CONFIG_ESP_WIFI_ENABLED
@@ -8039,7 +8042,13 @@ void ui_render(void)
         screens[current_screen]->render();
     }
     /* Screens draw into the buffer; the panel changes exactly once, here. */
+#if LEEK_HAS_TOUCH && !defined(LEEK_HOST_TEST)
+    /* Or the native PIN pad or seed flow over a PIN or seed screen, unless
+     * the wrong-network notice is on top (touch-board.h). */
+    touch_board_flush(wrong_network_until_us != 0);
+#else
     oled_flush();
+#endif
     needs_render = false;
 }
 
@@ -8208,6 +8217,16 @@ void ui_task(void *pvParameters)
         const TickType_t wait = ui_wait_ticks();
         if (xQueueReceive(queue, &event, wait) == pdTRUE) {
             lock_note_activity();
+#if LEEK_HAS_TOUCH && !defined(LEEK_HOST_TEST)
+            if (event.id == BUTTON_NONE) {
+                /* The touch task's wake-up: its samples are turned into
+                 * events, PIN pad keys or seed-flow touches here, on this
+                 * task (ports/rp2350/firmware/touch-board.h). A finger on
+                 * the glass is someone at the device, as a press is. */
+                pin_idle_since_us = esp_timer_get_time();
+                touch_board_service();
+            } else
+#endif
             ui_handle_button(event.id);
         } else if (lock_check_timeout()) {
             /* Just locked; fall through to render the unlock screen. */
