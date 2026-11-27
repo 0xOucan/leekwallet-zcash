@@ -117,6 +117,7 @@ typedef struct {
     /* the gesture */
     bool down, dragging, sliding, ignore;
     int x0, y0, scroll0;
+    int x, y;                   /* the finger's last position while down */
     int last_y;
     int64_t last_t;
     int v16;                    /* px per 16 ms, x16, positive scrolls down */
@@ -130,7 +131,9 @@ void touch_list_reset(TouchListState *s);
 /** Ignore the touch in progress until it lifts (it began on another screen). */
 void touch_list_ignore_until_up(TouchListState *s);
 
-/** One touch sample. `arg` gets the row or the slider value. */
+/** One touch sample. `arg` gets the row or the slider value. On a lift
+ *  (`down` false) x and y are not used: a touch controller reports no
+ *  position then, so the finger's last position while down stands for it. */
 TouchListEvent touch_list_touch(TouchListState *s, const TouchList *l, bool down, int x, int y,
                                 int64_t t_us, int *arg);
 

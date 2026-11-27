@@ -116,6 +116,32 @@ static void test_tap(void)
     CHECK(touch_list_touch(&s, &m, true, 200, 80, 30000, &arg) == TOUCH_LIST_EV_REDRAW);
 }
 
+/* The FT6336 reports a lift with no position: the board passes 0, 0. A tap
+ * must still open its row, and a slider must keep its value, not jump to
+ * the left end (Brightness 0). */
+static void test_lift_without_position(void)
+{
+    const TouchList l = settings();
+    TouchListState s;
+    touch_list_reset(&s);
+    int arg = -9;
+    const int y = TOUCH_LIST_HEADER_H + TOUCH_LIST_SECTION_H + 20;   /* row 1 */
+    touch_list_touch(&s, &l, true, 200, y, 0, &arg);
+    touch_list_touch(&s, &l, true, 202, y + 2, 30000, &arg);
+    CHECK(touch_list_touch(&s, &l, false, 0, 0, 60000, &arg) == TOUCH_LIST_EV_TAP);
+    CHECK(arg == 1);
+
+    TouchList sl;
+    memset(&sl, 0, sizeof sl);
+    sl.n = 1;
+    sl.item[0].kind = TOUCH_ITEM_SLIDER;
+    sl.slider_max = 26;
+    touch_list_reset(&s);
+    touch_list_touch(&s, &sl, true, TOUCH_LIST_SLIDER_X1, TOUCH_LIST_HEADER_H + 60, 0, &arg);
+    CHECK(touch_list_touch(&s, &sl, false, 0, 0, 20000, &arg) == TOUCH_LIST_EV_SLIDER_DONE);
+    CHECK(arg == 26);
+}
+
 static void test_drag_and_fling(void)
 {
     const TouchList l = settings();
@@ -236,9 +262,10 @@ static void test_slider(void)
     CHECK(touch_list_touch(&s, &l, true, TOUCH_LIST_SLIDER_X0, y + 50, 20000, &arg) ==
           TOUCH_LIST_EV_SLIDER);
     CHECK(arg == 0 && s.scroll == 0);
-    CHECK(touch_list_touch(&s, &l, false, TOUCH_LIST_SLIDER_X0 + 20, y, 40000, &arg) ==
+    /* The lift's own position is not used: the last one down is final. */
+    CHECK(touch_list_touch(&s, &l, false, TOUCH_LIST_SLIDER_X0 + 200, y, 40000, &arg) ==
           TOUCH_LIST_EV_SLIDER_DONE);
-    CHECK(arg == 1);
+    CHECK(arg == 0);
 }
 
 static void test_ignore(void)
@@ -259,6 +286,7 @@ int main(void)
 {
     test_geometry();
     test_tap();
+    test_lift_without_position();
     test_drag_and_fling();
     test_slider();
     test_ignore();

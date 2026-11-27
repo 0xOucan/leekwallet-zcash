@@ -103,6 +103,15 @@ TouchListEvent touch_list_touch(TouchListState *s, const TouchList *l, bool down
         return TOUCH_LIST_EV_NONE;
     }
     const int max = touch_list_max_scroll(l);
+    if (down) {
+        s->x = x;
+        s->y = y;
+    } else {
+        /* The controller gives no position with a lift (the board reads it
+           as 0, 0, the header): where the finger last was is where it left. */
+        x = s->x;
+        y = s->y;
+    }
 
     if (down && !s->down) {
         /* A new touch: it stops a fling where it is, as a finger on a moving
