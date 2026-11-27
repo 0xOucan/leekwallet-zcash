@@ -165,7 +165,11 @@ static void test_footer_buttons(void)
     menu(3);
     TouchScreen s = screen();
     CHECK(touch_ui_has_footer(&s));
+    /* BACK is the title row's "<", not a footer button. */
+    CHECK(touch_ui_back_arrow(&s));
     TouchEvents e = tap_at(&t, &s, 60, Y(7), &now);
+    CHECK(e.n == 0);
+    e = tap_at(&t, &s, 30, 20, &now);
     CHECK(e.n == 1 && e.ev[0] == BUTTON_CANCEL);
     /* A menu has no OK button: its rows are tapped. */
     e = tap_at(&t, &s, 420, Y(7), &now);
@@ -191,7 +195,7 @@ static void test_footer_labels(void)
     menu(3);
     TouchScreen s = screen();
     CHECK(touch_ui_footer(&s, l, r));
-    CHECK(strcmp(l, "BACK") == 0 && r[0] == 0);   /* a list: no OK */
+    CHECK(l[0] == 0 && r[0] == 0);   /* a list: no OK, BACK is the "<" */
 
     row(7, "X:LOCK  TURN  OK:SEL");
     s = screen();
@@ -213,15 +217,27 @@ static void test_footer_labels(void)
     CHECK(touch_ui_footer(&s, l, r));
     CHECK(strcmp(l, "UNDO") == 0 && strcmp(r, "SAVE") == 0);
 
-    /* Back only: the right half does nothing. */
+    /* Back only: no buttons at all; the "<" goes back. */
     row(7, "X:BACK");
     s = screen();
     CHECK(touch_ui_footer(&s, l, r));
-    CHECK(strcmp(l, "BACK") == 0 && r[0] == 0);
+    CHECK(l[0] == 0 && r[0] == 0);
     e = tap_at(&t, &s, 420, Y(7), &now);
     CHECK(e.n == 0);
     e = tap_at(&t, &s, 60, Y(7), &now);
+    CHECK(e.n == 0);
+    e = tap_at(&t, &s, 30, 20, &now);
     CHECK(e.n == 1 && e.ev[0] == BUTTON_CANCEL);
+    /* Only BACK moves up there: a decision's left key stays a button. */
+    row(7, "X:REJECT      OK:SIGN");
+    s = screen();
+    CHECK(!touch_ui_back_arrow(&s));
+    CHECK(touch_ui_footer(&s, l, r) && strcmp(l, "REJECT") == 0);
+    e = tap_at(&t, &s, 30, 20, &now);
+    CHECK(e.n == 0);
+    row(7, "X:BACKUP");
+    s = screen();
+    CHECK(!touch_ui_back_arrow(&s));
 
     /* Not a hint line: an item on the last row is a row like any other. */
     menu(3);
@@ -241,7 +257,7 @@ static void test_protected_screen(void)
     row(0, "Sign this send?");
     row(3, "> Approve");
     row(4, "  Reject");
-    row(7, "X:BACK        OK:SEL");
+    row(7, "X:REJECT      OK:SEL");
     TouchScreen s = screen();
     CHECK(touch_ui_protected(&s));
 
@@ -466,11 +482,11 @@ static void test_screen_change_guards(void)
     /* So is one that begins within the settle time... */
     now += 100000 + 10000;
     CHECK(now - (1000000 + 50000) < TOUCH_UI_SETTLE_US);
-    e = tap_at(&t, &s, 60, Y(7), &now);
+    e = tap_at(&t, &s, 30, 20, &now);
     CHECK(e.n == 0);
     /* ...but not after it. */
     now = 1000000 + 50000 + TOUCH_UI_SETTLE_US;
-    e = tap_at(&t, &s, 60, Y(7), &now);
+    e = tap_at(&t, &s, 30, 20, &now);
     CHECK(e.n == 1 && e.ev[0] == BUTTON_CANCEL);
 
     /* A hold carried over from the review into the next screen never fires. */

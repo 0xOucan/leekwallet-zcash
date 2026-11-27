@@ -117,6 +117,8 @@ typedef struct {
 /* The lock icon's touch target, at the top right of the panel. */
 #define TOUCH_UI_LOCK_W        64
 #define TOUCH_UI_LOCK_H        48
+/* The back arrow's touch target, at the top left. */
+#define TOUCH_UI_BACK_W        64
 
 typedef struct {
     TouchPanel panel;
@@ -170,6 +172,16 @@ bool touch_ui_has_footer(const TouchScreen *s);
 
 /** True if the right footer button must be held (a protected screen's OK). */
 bool touch_ui_hold_button(const TouchScreen *s);
+
+/**
+ * True if the screen's BACK is a "<" at the left of the title row, the way a
+ * phone goes back, instead of a footer button: whenever the hint offers
+ * X:BACK. The footer then leaves it out (so a screen whose only key was
+ * BACK has no buttons at all), and a tap in the arrow's corner
+ * (TOUCH_UI_BACK_W x TOUCH_UI_LOCK_H) is CANCEL. Other left keys (REJECT,
+ * NO, DENY, DEL, PREV, UNDO) stay buttons: they are part of a decision.
+ */
+bool touch_ui_back_arrow(const TouchScreen *s);
 
 /** True if the padlock is drawn in the title row (see "The gestures"). */
 bool touch_ui_lock_icon(const TouchScreen *s);

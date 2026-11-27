@@ -224,7 +224,14 @@ typedef struct {
     int16_t dx;         /* how far the glyphs move right */
     int16_t icon_x;
     bool selected;
+    bool back;          /* the title row: a "<" at its left (touch_ui_back_arrow()) */
 } RowDeco;
+
+/* The back arrow's left edge and the title's least x beside it. */
+#define BACK_ARROW_X   20
+#define BACK_TITLE_X   56
+
+static void chevron(const Band *b, int x, int y, int h, int dir, uint16_t c);
 
 /* First panel column of frame column `c`, as panel-color.c lays them out. */
 static int col_x(int c) { return (c * W + OLED_WIDTH - 1) / OLED_WIDTH; }
@@ -255,7 +262,7 @@ static int last_col(const uint8_t *glyphs, int page)
 
 /* Which rows get an icon. The title must stay left of `title_limit` (the
  * padlock's corner, when it is shown). */
-static void plan_rows(const uint8_t *glyphs, int title_limit, RowDeco deco[OLED_PAGES])
+static void plan_rows(const uint8_t *glyphs, int title_limit, bool back, RowDeco deco[OLED_PAGES])
 {
     memset(deco, 0, sizeof(RowDeco) * OLED_PAGES);
     char t[OLED_CHARS_PER_LINE + 2];
@@ -284,6 +291,18 @@ static void plan_rows(const uint8_t *glyphs, int title_limit, RowDeco deco[OLED_
     /* The title, moved right by its icon's width (half of it if centred). */
     row_text(glyphs, 0, t, sizeof t, &first);
     deco[0].icon = LOOK_ICON_NONE;
+    if (back) {
+        /* A phone's header: "<" then the title, no icon, the title moved
+           right only as far as it has to be to clear the arrow. */
+        deco[0].kind = 2;
+        deco[0].back = true;
+        deco[0].first_col = (int8_t)(first < 0 ? 0 : first);
+        if (first >= 0) {
+            const int glyph_x = col_x(first) + (col_x(first + 6) - col_x(first) - 16) / 2;
+            deco[0].dx = (int16_t)(glyph_x < BACK_TITLE_X ? BACK_TITLE_X - glyph_x : 0);
+        }
+        return;
+    }
     const LookIcon ti = first >= 0 ? look_icon_for(t) : LOOK_ICON_NONE;
     if (ti == LOOK_ICON_NONE) return;
     const int lc = last_col(glyphs, 0);
@@ -291,7 +310,7 @@ static void plan_rows(const uint8_t *glyphs, int title_limit, RowDeco deco[OLED_
     const int glyph_x = col_x(first) + (col_x(first + 6) - col_x(first) - 16) / 2;
     if (col_x(lc + 6) + shift > title_limit) return;
     deco[0] = (RowDeco){ti, 2, (int8_t)first, (int16_t)shift,
-                        (int16_t)(glyph_x + shift - ICON_BOX - TITLE_ICON_GAP), false};
+                        (int16_t)(glyph_x + shift - ICON_BOX - TITLE_ICON_GAP), false, false};
 }
 
 /* The glyphs of row `page` from frame column `from`, moved `dx` right, each
@@ -337,6 +356,7 @@ static void draw_row_decos(const Band *b, const PanelFrame *f, const RowDeco dec
         fill(b, 0, y, W, 32, d->selected ? wire.select_bg : wire.bg);
         row_glyphs(b, f, p, d->first_col, d->dx, d->selected);
         draw_icon(b, d->icon, d->icon_x, p * ROW_PITCH + (ROW_PITCH - ICON_BOX) / 2, icon_color(f, d, p));
+        if (d->back) chevron(b, BACK_ARROW_X, y + 4, 24, -1, wire.fg[OLED_ROLE_TEXT]);
     }
 }
 
@@ -571,7 +591,7 @@ static esp_err_t flush_rows(int y0, int y1)
     const OledScroll sc = picture ? (OledScroll){0} : oled_core_scroll();
     /* Icons beside the rows and the title that have one. */
     RowDeco deco[OLED_PAGES];
-    plan_rows(f.glyphs, lock ? LOCK_CLEAR_X : W - 8, deco);
+    plan_rows(f.glyphs, lock ? LOCK_CLEAR_X : W - 8, !picture && touch_ui_back_arrow(&ts), deco);
     const bool decos = !picture && f.gray == NULL;
     /* The key spark, only beside the padlock and never on a screen that
        asks for a decision (touch_ui_protected()). */

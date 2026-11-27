@@ -99,7 +99,8 @@ bool touch_ui_footer(const TouchScreen *s, char left[TOUCH_UI_LABEL_MAX + 1],
     const bool r = label_after(text, "OK:", rbuf);
     if (!l && !r) return false;
     /* Leave out what a touch makes redundant (see touch-ui.h). */
-    const bool show_l = l && !(s->lock_icon && strcmp(lbuf, "LOCK") == 0);
+    const bool show_l = l && !(s->lock_icon && strcmp(lbuf, "LOCK") == 0) &&
+                        strcmp(lbuf, "BACK") != 0;   /* the title row's "<" */
     const bool show_r = r && !(touch_ui_selected_page(s) >= 0 && !touch_ui_protected(s));
     if (left && show_l) strcpy(left, lbuf);
     if (right && show_r) strcpy(right, rbuf);
@@ -109,6 +110,15 @@ bool touch_ui_footer(const TouchScreen *s, char left[TOUCH_UI_LABEL_MAX + 1],
 bool touch_ui_has_footer(const TouchScreen *s)
 {
     return touch_ui_footer(s, NULL, NULL);
+}
+
+bool touch_ui_back_arrow(const TouchScreen *s)
+{
+    if (!s->glyphs || s->qr_shown) return false;
+    char text[OLED_CHARS_PER_LINE + 2];
+    row_text(s, OLED_PAGES - 1, text, sizeof text);
+    const char *x = strstr(text, "X:BACK");
+    return x && (x == text || x[-1] == ' ') && (x[6] == '\0' || x[6] == ' ');
 }
 
 bool touch_ui_lock_icon(const TouchScreen *s)
@@ -164,6 +174,10 @@ static void tap(TouchUi *t, const TouchScreen *s, int x, int y, TouchEvents *out
     }
     if (x >= w - TOUCH_UI_LOCK_W && y < TOUCH_UI_LOCK_H && touch_ui_lock_icon(s)) {
         return;   /* the padlock is held, never tapped */
+    }
+    if (x < TOUCH_UI_BACK_W && y < TOUCH_UI_LOCK_H && touch_ui_back_arrow(s)) {
+        push(out, BUTTON_CANCEL);
+        return;
     }
     const int page = touch_ui_page_at(t, y);
     char left[TOUCH_UI_LABEL_MAX + 1], right[TOUCH_UI_LABEL_MAX + 1];
