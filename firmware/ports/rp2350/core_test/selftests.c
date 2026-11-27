@@ -310,7 +310,9 @@ static void pczt_fn(void *p)
     zc_ctx *ctx = zc_pczt_new(j->b->data, j->b->len, &err);
     j->check_rc = ctx ? zc_pczt_check(ctx, j->seed, j->v->account, j->v->network, &j->sum) : err;
     j->check_us = now_us() - t;
-    if (!ctx) return;
+    /* Not even parsed: there is no context to sign with, which is the
+       refusal (the host suite skips the sign attempt the same way). */
+    if (!ctx) { j->refused_sign = 1; return; }
     if (j->check_rc != ZS_OK) {
         uint32_t n = 0;
         j->refused_sign = zc_pczt_sign(ctx, j->seed, j->v->account, j->v->network, j->sigs, ZS_MAX_SIGS, &n)
