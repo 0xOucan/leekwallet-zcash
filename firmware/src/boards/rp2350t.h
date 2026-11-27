@@ -52,7 +52,7 @@
 #define PIN_BUTTON_CANCEL       (-1)
 #define PIN_BUTTON_ACCEPT       (-1)
 
-/* Camera: OV5640, D0..D7 on GP0..GP7, XCLK from PWM on GP11. RESET is an RC
+/* Camera: OV5640, 8-bit DVP (its D2..D9) on GP0..GP7, XCLK from PWM on GP11. RESET is an RC
    circuit with no GPIO. */
 #define PIN_CAM_D0              0
 #define PIN_CAM_VSYNC           8
@@ -70,7 +70,7 @@
 
 #define PIN_PIXELS              (-1)
 #define PIXEL_COUNT             0
-#define LEEK_HAS_CAMERA         0   /* until the PIO capture is ported */
+#define LEEK_HAS_CAMERA         1   /* ports/rp2350/drivers/camera-rp2350.c */
 #define LEEK_HAS_ZCASH          1
 #define LEEK_HAS_SDCARD         0   /* until the SD driver is ported */
 /* Lock from the screen: the main menu's LOCK is a padlock icon in the title

@@ -12,6 +12,7 @@
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 
 #include "board.h"
@@ -48,6 +49,43 @@ typedef struct {
 
 static QueueHandle_t button_queue;
 static QueueHandle_t sample_queue;
+
+/* I2C1 carries the FT6336 (this file's touch task) and the OV5640's SCCB
+ * (camera-rp2350.c, on the UI task): one transaction at a time. Recursive,
+ * as the camera nests its own lock calls. Before the scheduler runs there
+ * is only one task, so no lock is needed (or possible). Touch waits for the
+ * bus rather than skipping a poll: a skipped read would look like a lift. */
+static StaticSemaphore_t i2c_lock_mem;
+static SemaphoreHandle_t i2c_lock;
+
+static void bus_lock(void)
+{
+    if (xTaskGetSchedulerState() == taskSCHEDULER_NOT_STARTED) return;
+    if (!i2c_lock) {
+        taskENTER_CRITICAL();
+        if (!i2c_lock) i2c_lock = xSemaphoreCreateRecursiveMutexStatic(&i2c_lock_mem);
+        taskEXIT_CRITICAL();
+    }
+    xSemaphoreTakeRecursive(i2c_lock, portMAX_DELAY);
+}
+
+static void bus_unlock(void)
+{
+    if (xTaskGetSchedulerState() == taskSCHEDULER_NOT_STARTED || !i2c_lock) return;
+    xSemaphoreGiveRecursive(i2c_lock);
+}
+
+/* camera-rp2350.h's weak hooks. */
+void camera_rp2350_bus_lock(void) { bus_lock(); }
+void camera_rp2350_bus_unlock(void) { bus_unlock(); }
+
+static bool touch_read(int *x, int *y)
+{
+    bus_lock();
+    const bool down = touch_ft6336_read(x, y);
+    bus_unlock();
+    return down;
+}
 static volatile bool poke_pending;
 
 /* ----------------------------------------------- UI task state, only */
@@ -353,7 +391,7 @@ static void touch_task(void *arg)
     for (;;) {
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(POLL_MS));
         int x = 0, y = 0;
-        const bool down = touch_ft6336_read(&x, &y);
+        const bool down = touch_read(&x, &y);
         if (!down && !delivered_down) {
             /* Idle: nothing to say, unless the spark wants its next step. */
             if (spark_active && !poke_pending) {
@@ -386,7 +424,9 @@ static bool panel_probed, panel_ok;
 bool touch_board_probe(void)
 {
     if (!panel_probed) {
+        bus_lock();
         panel_ok = touch_ft6336_init();
+        bus_unlock();
         panel_probed = true;
     }
     return panel_ok;
@@ -395,7 +435,7 @@ bool touch_board_probe(void)
 bool touch_board_touched(void)
 {
     int x, y;
-    return panel_ok && touch_ft6336_read(&x, &y);
+    return panel_ok && touch_read(&x, &y);
 }
 
 esp_err_t button_init(void)

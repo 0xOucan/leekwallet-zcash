@@ -957,6 +957,17 @@ static int64_t  last_activity_us = 0;
 #define UI_HAS_PREVIEW_SETTING (BOARD_HAS_SPI_PANEL && LEEK_HAS_CAMERA)
 #endif
 
+/* Stop the camera while a scanned PCZT is checked: where the camera's
+   buffers are in internal RAM (the RP2350, no PSRAM), the check and the
+   unlock need that heap back. */
+#ifndef SCAN_STOP_FOR_CHECK
+#  if defined(LEEK_PLATFORM_RP2350) && LEEK_PLATFORM_RP2350
+#    define SCAN_STOP_FOR_CHECK 1
+#  else
+#    define SCAN_STOP_FOR_CHECK 0
+#  endif
+#endif
+
 /* The backlight, an index into backlight-level.h's table. Not secret. */
 #define UI_KEY_BACKLIGHT    "bl_idx"
 /* What an earlier firmware saved: percent, 1..100. Read, mapped to the
@@ -5712,12 +5723,21 @@ static void scan_handle(const char *ur, size_t len)
             const zs_summary *summary = NULL;
             snprintf(scan_status, sizeof scan_status, "Checking...");
             ui_render();
+#if SCAN_STOP_FOR_CHECK
+            /* No PSRAM: the camera's ~216 KB of internal RAM goes back
+               before the unlock and the PCZT check need the heap. */
+            camera_stop();
+#endif
             int rc = ensure_wallet_unlocked()
                          ? airgap_load_pczt(hd_account, zcash_network, &summary)
                          : ZSIGN_E_LOCKED;
             button_drain();
             if (rc != 0 || !summary) {
                 snprintf(scan_status, sizeof scan_status, "%.21s", zcash_sign_strerror(rc));
+#if SCAN_STOP_FOR_CHECK
+                /* Still on the Scan screen: the camera again, for a retry. */
+                if (camera_start()) camera_set_accept_any(scan_for_address);
+#endif
                 break;
             }
             zsign_summary = summary;

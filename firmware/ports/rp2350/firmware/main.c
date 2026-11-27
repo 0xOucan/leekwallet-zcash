@@ -61,7 +61,9 @@
 static const char *TAG = "leekwallet";
 
 #define BOOT_TASK_STACK (16 * 1024)
-#define UI_STACK        (16 * 1024)
+/* 16 KB of UI, plus ~12 KB for quirc, which decodes on this task
+   (camera-rp2350.h: quirc_decode() alone takes ~8.9 KB). */
+#define UI_STACK        (28 * 1024)
 
 static StackType_t ui_stack_mem[UI_STACK / sizeof(StackType_t)];
 static StaticTask_t ui_tcb;

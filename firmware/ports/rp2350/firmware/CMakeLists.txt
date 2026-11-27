@@ -1,8 +1,9 @@
 # leek_firmware: the LeekWallet Zcash wallet on the Waveshare
 # RP2350-Touch-LCD-3.5-C. The real ui.c, driven by touch (touch-board.c),
 # speaking the ESP32 build's framed protocol over USB CDC (usb-link.c), with
-# the vault in the MAIN flash store. No camera, SD, radio or secure element
-# yet: boards/rp2350t.h says so, and the menus follow.
+# the vault in the MAIN flash store, and the OV5640 camera for QR signing. No
+# SD, radio or secure element yet: boards/rp2350t.h says so, and the menus
+# follow.
 cmake_minimum_required(VERSION 3.13)
 
 set(PICO_BOARD_HEADER_DIRS ${CMAKE_CURRENT_LIST_DIR}/../boards)
@@ -43,10 +44,9 @@ set(D ${LEEK_PORT}/drivers)
 set(LEEK_FW_UI_SRC
     ${S}/ui.c ${S}/oled-core.c ${S}/splash.c ${S}/protocol.c ${S}/transport.c
     ${S}/zcash-review.c ${S}/zcash-receive.c ${S}/se-none.c
-    # The air-gap flow stays built; only the camera driver is a stub
-    # (camera.c without LEEK_CAMERA_DRIVER), so the camera port drops in by
-    # setting LEEK_HAS_CAMERA and linking its driver.
-    ${S}/airgap.c ${S}/camera.c
+    # The air-gap flow. camera.h is drivers/camera-rp2350.c (linked by
+    # leek_rp2350_camera() below), never src/camera.c.
+    ${S}/airgap.c
     # No radio: ble.c without CONFIG_BT_NIMBLE_ENABLED is its stubs.
     ${S}/ble.c
     # No SD card: sdcard.c and sd-sign.c are not linked (nothing reaches
@@ -93,6 +93,10 @@ foreach(f ${LEEK_PORT}/compat/src/esp_compat.c ${LEEK_PORT}/compat/src/trng.c
     set_source_files_properties(${f} PROPERTIES COMPILE_OPTIONS "${LEEK_NEW_WARN}")
 endforeach()
 set_source_files_properties(${S}/rand_esp32.c PROPERTIES COMPILE_OPTIONS "${LEEK_FW_WARN}")
+
+# The camera: OV5640 driver, PIO + DMA capture, camera.h.
+include(${D}/camera.cmake)
+leek_rp2350_camera(leek_firmware)
 
 # USB is this image's own TinyUSB device (two CDC ports); the log is a
 # stdio driver on the second port, plus UART0.
