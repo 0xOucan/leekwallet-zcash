@@ -21,6 +21,22 @@
 /* ------------------------------------------------------------------ log */
 
 static esp_log_level_t log_level = ESP_LOG_INFO;
+static vprintf_like_t log_sink = vprintf;
+
+vprintf_like_t esp_log_set_vprintf(vprintf_like_t func)
+{
+    vprintf_like_t old = log_sink;
+    log_sink = func ? func : vprintf;
+    return old;
+}
+
+static void log_out(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    log_sink(fmt, ap);
+    va_end(ap);
+}
 
 void esp_log_level_set(const char *tag, esp_log_level_t level)
 {
@@ -32,12 +48,12 @@ void leek_log_write(esp_log_level_t level, const char *tag, const char *fmt, ...
 {
     if (level > log_level || level == ESP_LOG_NONE) return;
     static const char L[] = "NEWIDV";
-    printf("%c (%lu) %s: ", L[level], (unsigned long)(time_us_64() / 1000), tag ? tag : "?");
+    log_out("%c (%lu) %s: ", L[level], (unsigned long)(time_us_64() / 1000), tag ? tag : "?");
     va_list ap;
     va_start(ap, fmt);
-    vprintf(fmt, ap);
+    log_sink(fmt, ap);
     va_end(ap);
-    printf("\n");
+    log_out("\n");
 }
 
 const char *esp_err_to_name(esp_err_t code)

@@ -8,6 +8,7 @@
 /* IDF's esp_log.h reaches <stdlib.h> through its own includes, and
  * src/rand_esp32.c calls abort() on that alone. */
 #include <stdlib.h>
+#include <stdarg.h>
 
 typedef enum {
     ESP_LOG_NONE,
@@ -20,6 +21,11 @@ typedef enum {
 
 void leek_log_write(esp_log_level_t level, const char *tag, const char *fmt, ...)
     __attribute__((format(printf, 3, 4)));
+/* Where log lines go, as IDF's esp_log_set_vprintf: returns the previous
+ * sink. The default is vprintf (stdio: UART0 and the log CDC interface). */
+typedef int (*vprintf_like_t)(const char *fmt, va_list ap);
+vprintf_like_t esp_log_set_vprintf(vprintf_like_t func);
+
 /* Global only: the tag is accepted and ignored. */
 void esp_log_level_set(const char *tag, esp_log_level_t level);
 
