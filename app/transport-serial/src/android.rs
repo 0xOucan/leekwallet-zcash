@@ -37,7 +37,7 @@ use tauri_plugin_serialplugin::api::SerialPort;
 
 use crate::error::TransportError;
 use crate::wire::{encode_frame, FrameDecoder};
-use crate::{PortInfo, ESPRESSIF_VID};
+use crate::{likely_board, PortInfo};
 
 /// Baud rate. Meaningless on a native-USB CDC device — the ESP32-S3's
 /// USB-Serial-JTAG ignores the line coding entirely — but the plugin's `open`
@@ -85,6 +85,7 @@ pub fn list_ports<R: Runtime>(serial: &SerialPort<R>) -> Result<Vec<PortInfo>, T
     let mut out = Vec::new();
     for (path, meta) in found {
         let vid = meta.get("vid").and_then(|v| parse_hex(v));
+        let pid = meta.get("pid").and_then(|p| parse_hex(p));
         // Product and manufacturer strings come back empty when the app has no
         // permission for the device yet — Android refuses them until then — so
         // fall back to the numbers rather than showing a blank row.
@@ -93,7 +94,7 @@ pub fn list_ports<R: Runtime>(serial: &SerialPort<R>) -> Result<Vec<PortInfo>, T
             (Some(v), Some(p)) => format!("{v:04x}:{}", p.trim_start_matches("0x")),
             _ => "USB serial device".to_string(),
         });
-        out.push(PortInfo { name: path, description, likely_device: vid == Some(ESPRESSIF_VID) });
+        out.push(PortInfo { name: path, description, likely_device: vid.is_some_and(|v| likely_board(v, pid)) });
     }
     // Likely devices first, so a UI can default sensibly without guessing.
     // Then by name, because the plugin hands back a HashMap and an order that
