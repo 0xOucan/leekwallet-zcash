@@ -17,6 +17,9 @@ set(LEEK_LINKER_FLASH_BYTES 15728640u)
 # pico-sdk's own CDC PID until LeekWallet has its own.
 set(LEEK_USB_VID 0x2E8A CACHE STRING "USB vendor id")
 set(LEEK_USB_PID 0x0009 CACHE STRING "USB product id")
+# The pico-sdk reset interface (usb-reset.c), so `picotool load -x -f` can
+# put the running board into BOOTSEL. On while the port is in development.
+option(LEEK_USB_RESET_IFACE "USB reset interface for picotool" ON)
 
 include($ENV{PICO_SDK_PATH}/external/pico_sdk_import.cmake)
 if (NOT FREERTOS_KERNEL_PATH)
@@ -60,6 +63,7 @@ set(LEEK_FW_NEW_SRC
     ${CMAKE_CURRENT_LIST_DIR}/touch-board.c
     ${CMAKE_CURRENT_LIST_DIR}/usb-link.c
     ${CMAKE_CURRENT_LIST_DIR}/usb-descriptors.c
+    ${CMAKE_CURRENT_LIST_DIR}/usb-reset.c
 )
 
 add_executable(leek_firmware ${LEEK_FW_UI_SRC} ${LEEK_FW_NEW_SRC})
@@ -67,9 +71,10 @@ target_include_directories(leek_firmware PRIVATE ${CMAKE_CURRENT_LIST_DIR} ${D} 
 target_compile_definitions(leek_firmware PRIVATE
     LEEK_BOARD_RP2350T=1
     LEEK_USB_VID=${LEEK_USB_VID} LEEK_USB_PID=${LEEK_USB_PID}
+    LEEK_USB_RESET_IFACE=$<BOOL:${LEEK_USB_RESET_IFACE}>
     PICO_STDIO_USB_DEFAULT_CRLF=0)
 target_link_libraries(leek_firmware leek_compat
-    tinyusb_device tinyusb_board pico_unique_id
+    tinyusb_device tinyusb_board pico_unique_id pico_bootrom pico_usb_reset_interface_headers
     hardware_i2c hardware_spi hardware_pwm)
 foreach(f ${LEEK_FW_UI_SRC})
     set_source_files_properties(${f} PROPERTIES COMPILE_OPTIONS "${LEEK_FW_WARN}")

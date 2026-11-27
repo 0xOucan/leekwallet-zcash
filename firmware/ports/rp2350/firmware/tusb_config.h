@@ -1,7 +1,8 @@
 /*
  * TinyUSB configuration for the LeekWallet RP2350 image: a device with two
  * CDC-ACM functions (usb-link.c). Interface 0/1: the protocol. Interface
- * 2/3: the log. Nothing else: no MSC, no vendor reset interface.
+ * 2/3: the log. Interface 4, with LEEK_USB_RESET_IFACE: the pico-sdk reset
+ * interface, an application class driver (usb-reset.c), not CFG_TUD_VENDOR.
  */
 #ifndef LEEK_RP2350_TUSB_CONFIG_H
 #define LEEK_RP2350_TUSB_CONFIG_H
