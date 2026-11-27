@@ -21,6 +21,9 @@
  *   - a list longer than the screen gets a thin scrollbar on the right edge
  *     (oled_set_scroll());
  *   - the native PIN pad and seed keyboard (oled-st7796.h).
+ *
+ * And the board's look (look.h): the website's colours, a pixel icon beside
+ * the menu items and titles it knows, the boot screen and the key spark.
  */
 #include "oled-st7796.h"
 
@@ -30,6 +33,7 @@
 #include "board.h"
 #include "esp_err.h"
 #include "esp_log.h"
+#include "look.h"
 #include "oled-core.h"
 #include "oled.h"
 #include "panel-color.h"
@@ -47,12 +51,13 @@ static const char *TAG = "st7796";
 static uint16_t band[BAND_ROWS * W];
 
 static PanelPalette wire;
+static LookColors lw;          /* look_colors(), in wire order */
 
 static uint16_t to_wire(uint16_t c) { return (uint16_t)((c >> 8) | (c << 8)); }
 
 static void build_wire_palette(void)
 {
-    const PanelPalette *p = panel_color_palette();
+    const PanelPalette *p = look_palette();
     wire.bg = to_wire(p->bg);
     for (int i = 0; i < OLED_ROLE_COUNT; i++) wire.fg[i] = to_wire(p->fg[i]);
     wire.select_bg = to_wire(p->select_bg);
@@ -65,6 +70,14 @@ static void build_wire_palette(void)
     wire.picture_spark = to_wire(p->picture_spark);
     wire.picture_halo = to_wire(p->picture_halo);
     for (int i = 0; i < 64; i++) wire.gray[i] = to_wire(p->gray[i]);
+    const LookColors *c = look_colors();
+    lw.face = to_wire(c->face);
+    lw.edge = to_wire(c->edge);
+    lw.line = to_wire(c->line);
+    lw.pressed = to_wire(c->pressed);
+    lw.glow = to_wire(c->glow);
+    lw.key = to_wire(c->key);
+    lw.spark = to_wire(c->spark);
 }
 
 /* ------------------------------------------------- drawing into a band */
@@ -138,6 +151,194 @@ static void text_in(const Band *b, int x, int y, int w, int h, const char *s, ui
     text(b, x + (w - text_w(s)) / 2, y + (h - panel_font_spleen16x32.h) / 2, s, c, x, x + w);
 }
 
+/* ------------------------------------------------------- the look's art */
+
+/* An icon (look-art.h) at 2x, centred in the 24x24 box at (x, y): one art
+ * pixel is a 2x2 block, the stroke of Spleen 16x32. */
+#define ICON_BOX 24
+
+static void draw_icon(const Band *b, LookIcon icon, int x, int y, uint16_t c)
+{
+    if (icon < 0 || icon >= LOOK_ICON_COUNT) return;
+    if (b->y0 >= y + ICON_BOX || b->y0 + b->rows <= y) return;
+    const LookIconInfo *in = &look_icon_info[icon];
+    const int ox = x + (12 - in->w), oy = y + (12 - in->h);
+    for (int r = 0; r < in->h; r++) {
+        const uint8_t *row = look_icon_bits + in->offset + 2 * r;
+        const unsigned v = (unsigned)row[0] << 4 | row[1] >> 4;
+        for (int k = 0; k < in->w; k++) {
+            if (v & (0x800u >> k)) fill(b, ox + 2 * k, oy + 2 * r, 2, 2, c);
+        }
+    }
+}
+
+/* The boot logo (look-art.h) at 2x with its top-left at (x, y). */
+static void draw_logo(const Band *b, int x, int y)
+{
+    const int h = 2 * LOOK_LOGO_H;
+    const int ya = b->y0 > y ? b->y0 : y;
+    const int yb = b->y0 + b->rows < y + h ? b->y0 + b->rows : y + h;
+    const uint16_t ink[4] = {0, lw.glow, wire.fg[OLED_ROLE_ACCENT], lw.key};
+    for (int yy = ya; yy < yb; yy++) {
+        const uint8_t *src = look_logo + (size_t)((yy - y) / 2) * LOOK_LOGO_STRIDE;
+        uint16_t *row = b->px + (size_t)(yy - b->y0) * W;
+        for (int cx = 0; cx < LOOK_LOGO_W; cx++) {
+            const int v = (src[cx >> 2] >> (6 - 2 * (cx & 3))) & 3;
+            const int xx = x + 2 * cx;
+            if (v && xx >= 0 && xx + 1 < W) row[xx] = row[xx + 1] = ink[v];
+        }
+    }
+}
+
+/* `s` with the website's glow (.glow: a soft green halo), then `s` itself. */
+static void text_glow(const Band *b, int x, int y, const char *s, uint16_t c)
+{
+    static const int8_t off[][2] = {{-2, 0}, {2, 0}, {0, -2}, {0, 2}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1}};
+    for (size_t i = 0; i < sizeof off / sizeof off[0]; i++)
+        text(b, x + off[i][0], y + off[i][1], s, lw.glow, 0, W);
+    text(b, x, y, s, c, 0, W);
+}
+
+/* ------------------------------------------- icons beside rows and titles */
+
+/*
+ * The screens are the knob's (oled-core), so nothing says "this row is the
+ * Receive item". The text does: a list row is "> Label" (selected) or
+ * "  Label" on rows 1-6, a title is row 0, and look_icon_for() knows the
+ * labels. A row that gets an icon is redrawn here over what panel-color.c
+ * drew: the "> " marker gives way to the icon (the selection bar still says
+ * which row is selected), the label stays where it was; a title moves right
+ * to make room for its icon, if it still fits. Icons are still pictures:
+ * nothing here moves.
+ */
+#define ROW_PITCH      (H / OLED_PAGES)                /* 40 */
+#define ROW_TEXT_Y     ((ROW_PITCH - 32) / 2)          /* the glyphs' top in a row */
+#define ICON_LIST_X    12
+#define TITLE_ICON_GAP 10
+
+typedef struct {
+    LookIcon icon;
+    int8_t kind;        /* 0 none, 1 list row, 2 title */
+    int8_t first_col;   /* the first glyph redrawn (the label's), frame column */
+    int16_t dx;         /* how far the glyphs move right */
+    int16_t icon_x;
+    bool selected;
+} RowDeco;
+
+/* First panel column of frame column `c`, as panel-color.c lays them out. */
+static int col_x(int c) { return (c * W + OLED_WIDTH - 1) / OLED_WIDTH; }
+
+/* Row `page` as text, spaces where columns were skipped (touch-ui.c's
+ * row_text), and the frame column of its first glyph (-1 if none). */
+static void row_text(const uint8_t *glyphs, int page, char *out, int cap, int *first)
+{
+    const uint8_t *g = glyphs + (size_t)page * OLED_WIDTH;
+    int n = 0, next = 0;
+    *first = -1;
+    for (int c = 0; c < OLED_WIDTH && n < cap - 1; c++) {
+        if (!g[c]) continue;
+        if (*first < 0) *first = c;
+        for (int gap = c - next; gap >= 6 && n < cap - 1; gap -= 6) out[n++] = ' ';
+        if (n < cap - 1) out[n++] = (char)g[c];
+        next = c + 6;
+    }
+    out[n] = '\0';
+}
+
+static int last_col(const uint8_t *glyphs, int page)
+{
+    for (int c = OLED_WIDTH - 1; c >= 0; c--)
+        if (glyphs[(size_t)page * OLED_WIDTH + c]) return c;
+    return -1;
+}
+
+/* Which rows get an icon. The title must stay left of `title_limit` (the
+ * padlock's corner, when it is shown). */
+static void plan_rows(const uint8_t *glyphs, int title_limit, RowDeco deco[OLED_PAGES])
+{
+    memset(deco, 0, sizeof(RowDeco) * OLED_PAGES);
+    char t[OLED_CHARS_PER_LINE + 2];
+    int first;
+    /* List rows: all or none, so the labels stay in one column. */
+    bool any = false, list[OLED_PAGES] = {false};
+    for (int p = 1; p < OLED_PAGES - 1; p++) {
+        row_text(glyphs, p, t, sizeof t, &first);
+        const bool sel = first == 0 && t[0] == '>' && t[1] == ' ';
+        const bool unsel = first == 12 && t[0] == ' ' && t[1] == ' ';
+        if (!(sel || unsel) || !t[2] || t[2] == ' ') continue;
+        list[p] = true;
+        deco[p].selected = sel;
+        deco[p].icon = look_icon_for(t + 2);
+        if (deco[p].icon != LOOK_ICON_NONE) any = true;
+    }
+    for (int p = 1; p < OLED_PAGES - 1; p++) {
+        if (!any || !list[p]) {
+            deco[p].icon = LOOK_ICON_NONE;
+            continue;
+        }
+        deco[p].kind = 1;
+        deco[p].first_col = 12;
+        deco[p].icon_x = ICON_LIST_X;
+    }
+    /* The title, moved right by its icon's width (half of it if centred). */
+    row_text(glyphs, 0, t, sizeof t, &first);
+    deco[0].icon = LOOK_ICON_NONE;
+    const LookIcon ti = first >= 0 ? look_icon_for(t) : LOOK_ICON_NONE;
+    if (ti == LOOK_ICON_NONE) return;
+    const int lc = last_col(glyphs, 0);
+    const int shift = first < 6 ? ICON_BOX + TITLE_ICON_GAP + 2 : (ICON_BOX + TITLE_ICON_GAP) / 2;
+    const int glyph_x = col_x(first) + (col_x(first + 6) - col_x(first) - 16) / 2;
+    if (col_x(lc + 6) + shift > title_limit) return;
+    deco[0] = (RowDeco){ti, 2, (int8_t)first, (int16_t)shift,
+                        (int16_t)(glyph_x + shift - ICON_BOX - TITLE_ICON_GAP), false};
+}
+
+/* The glyphs of row `page` from frame column `from`, moved `dx` right, each
+ * centred in its cell as panel-color.c draws them, in their roles' colours. */
+static void row_glyphs(const Band *b, const PanelFrame *f, int page, int from, int dx, bool selected)
+{
+    const PanelFont *font = &panel_font_spleen16x32;
+    const uint8_t *g = f->glyphs + (size_t)page * OLED_WIDTH;
+    const uint8_t *ro = f->roles + (size_t)page * OLED_WIDTH;
+    const int y = page * ROW_PITCH + ROW_TEXT_Y;
+    for (int c = from; c < OLED_WIDTH; c++) {
+        if (!g[c]) continue;
+        uint16_t fg;
+        if (ro[c] == OLED_ROLE_AUTO || ro[c] >= OLED_ROLE_COUNT)
+            fg = selected ? wire.select_fg : wire.fg[page == 0 ? OLED_ROLE_ACCENT : OLED_ROLE_TEXT];
+        else
+            fg = wire.fg[ro[c]];
+        const int cx0 = col_x(c), cx1 = c + 6 > OLED_WIDTH ? W : col_x(c + 6);
+        const char s[2] = {(char)g[c], 0};
+        text(b, cx0 + (cx1 - cx0 - font->w) / 2 + dx, y, s, fg, 0, W);
+    }
+}
+
+static uint16_t icon_color(const PanelFrame *f, const RowDeco *d, int page)
+{
+    if (d->selected) return wire.select_fg;
+    if (look_icon_danger(d->icon)) return wire.fg[OLED_ROLE_DANGER];
+    /* A title's icon takes the title's colour ("Signed" is OK green). */
+    const uint8_t r = f->roles[(size_t)page * OLED_WIDTH + d->first_col];
+    if (page == 0 && r != OLED_ROLE_AUTO && r < OLED_ROLE_COUNT) return wire.fg[r];
+    return wire.fg[OLED_ROLE_ACCENT];
+}
+
+static void draw_row_decos(const Band *b, const PanelFrame *f, const RowDeco deco[OLED_PAGES])
+{
+    for (int p = 0; p < OLED_PAGES - 1; p++) {
+        const RowDeco *d = &deco[p];
+        if (!d->kind) continue;
+        const int y = p * ROW_PITCH + ROW_TEXT_Y;
+        if (b->y0 >= y + 32 || b->y0 + b->rows <= y) continue;
+        /* Over the glyphs' rows only: the selection bar and the title's rule
+         * in the leading stay as they were. */
+        fill(b, 0, y, W, 32, d->selected ? wire.select_bg : wire.bg);
+        row_glyphs(b, f, p, d->first_col, d->dx, d->selected);
+        draw_icon(b, d->icon, d->icon_x, p * ROW_PITCH + (ROW_PITCH - ICON_BOX) / 2, icon_color(f, d, p));
+    }
+}
+
 /* --------------------------------------------- the touch layer's extras */
 
 static TouchHoldTarget hold_target = TOUCH_HOLD_NONE;
@@ -164,15 +365,16 @@ void oled_st7796_set_hold(TouchHoldTarget target, int permille)
 /* A padlock 28s wide and 32s tall with its top-left at (x, y): a ring for
  * the shackle (its lower half hidden by the body), a body that fills green
  * from the bottom with `permille`, a keyhole. s = 1 is the title-row icon,
- * s = 4 the lock screen's. */
-static void draw_padlock(const Band *b, int x, int y, int s, int permille)
+ * s = 4 the lock screen's. `lift` raises the shackle that many pixels, its
+ * right leg out of the body: the padlock open, for the key spark. */
+static void draw_padlock(const Band *b, int x, int y, int s, int permille, int lift)
 {
     if (b->y0 >= y + 32 * s || b->y0 + b->rows <= y) return;
     const uint16_t ink = wire.fg[OLED_ROLE_ACCENT];
-    const int cx = x + 14 * s, cy = y + 9 * s;
+    const int cx = x + 14 * s, cy = y + 9 * s - lift;
     disc(b, cx, cy, 8 * s, 5 * s, ink);
-    fill(b, cx - 8 * s, cy, 3 * s, 6 * s, ink);
-    fill(b, cx + 5 * s + 1, cy, 3 * s, 6 * s, ink);
+    fill(b, cx - 8 * s, cy, 3 * s, 6 * s + lift, ink);
+    fill(b, cx + 5 * s + 1, cy, 3 * s, lift ? 3 * s : 6 * s, ink);
     const int bx = x, by = y + 14 * s, bw = 28 * s, bh = 18 * s, t = 2 * s;
     fill(b, bx, by, bw, bh, wire.bg);
     frame(b, bx, by, bw, bh, t, ink);
@@ -181,11 +383,64 @@ static void draw_padlock(const Band *b, int x, int y, int s, int permille)
     fill(b, bx + 12 * s, by + 6 * s, 4 * s, 6 * s, permille >= 500 ? wire.bg : ink);   /* keyhole */
 }
 
-static void draw_lock(const Band *b, int permille)
+/*
+ * The key spark (the website's .key-spark): after an unlock, the padlock
+ * opens and three sparks fly out of it, shrinking and fading in
+ * LOOK_SPARK_STEPS steps, ~0.4 s in all. Each spark is the website's: a dot
+ * with four arms, here 2x2 blocks. Only in the title row (above its rule),
+ * and only where the padlock is: never on a protected screen.
+ */
+static int spark_step = -1;
+
+void oled_st7796_set_spark(int step)
+{
+    spark_step = step >= 0 && step < LOOK_SPARK_STEPS ? step : -1;
+}
+
+esp_err_t oled_st7796_flush_spark(void) { return oled_st7796_flush_rows(0, ROW_PITCH); }
+
+/* `a` toward `b` by `num`/`den`, native RGB565, then to wire order. */
+static uint16_t blend_wire(uint16_t a, uint16_t b, int num, int den)
+{
+    const int ra = a >> 11, ga = (a >> 5) & 63, ba = a & 31;
+    const int rb = b >> 11, gb = (b >> 5) & 63, bb = b & 31;
+    const int r = ra + (rb - ra) * num / den, g = ga + (gb - ga) * num / den, bl = ba + (bb - ba) * num / den;
+    return to_wire((uint16_t)(r << 11 | g << 5 | bl));
+}
+
+static void spark_block(const Band *b, int x, int y, uint16_t c)
+{
+    if (y < 0 || y + 2 > LOCK_CLEAR_H + 1) return;   /* not into the rule */
+    fill(b, x, y, 2, 2, c);
+}
+
+static void draw_spark(const Band *b, int step)
+{
+    /* Three directions, x1000, at 180 and +-130 degrees: the padlock sits in
+     * the corner and the row is barely taller than it, so they fly out to
+     * its left, as a fan. */
+    static const int16_t dir[3][2] = {{-1000, 0}, {-643, 766}, {-643, -766}};
+    const int cx = LOCK_X + 14, cy = LOCK_Y + 16;
+    const int rx = 30 + 8 * step, ry = 15 + step;
+    static const int8_t arm[LOOK_SPARK_STEPS] = {3, 3, 2, 0};   /* the website's scale 1 -> 0.3 */
+    const uint16_t c = blend_wire(look_colors()->spark, look_palette()->bg, step, LOOK_SPARK_STEPS);
+    for (int i = 0; i < 3; i++) {
+        const int x = cx + dir[i][0] * rx / 1000 - 1, y = cy + dir[i][1] * ry / 1000 - 1;
+        spark_block(b, x, y, c);
+        if (!arm[step]) continue;
+        spark_block(b, x + arm[step], y, c);
+        spark_block(b, x - arm[step], y, c);
+        spark_block(b, x, y + arm[step], c);
+        spark_block(b, x, y - arm[step], c);
+    }
+}
+
+static void draw_lock(const Band *b, int permille, int spark)
 {
     if (b->y0 >= LOCK_CLEAR_H) return;
     fill(b, LOCK_CLEAR_X, 0, W - LOCK_CLEAR_X, LOCK_CLEAR_H, wire.bg);
-    draw_padlock(b, LOCK_X, LOCK_Y, 1, permille);
+    draw_padlock(b, LOCK_X, LOCK_Y, 1, permille, spark >= 0 && spark < 3 ? 5 : 0);
+    if (spark >= 0) draw_spark(b, spark);
 }
 
 /* The lock screen on glass: under "Keep holding" (row 2), a big padlock
@@ -200,7 +455,7 @@ static void draw_lock_hold(const Band *b, int permille)
 {
     if (b->y0 + b->rows <= BIGLOCK_Y0) return;
     fill(b, 0, BIGLOCK_Y0, W, H - BIGLOCK_Y0, wire.bg);
-    draw_padlock(b, (W - 28 * BIGLOCK_S) / 2, BIGLOCK_Y, BIGLOCK_S, permille);
+    draw_padlock(b, (W - 28 * BIGLOCK_S) / 2, BIGLOCK_Y, BIGLOCK_S, permille, 0);
     text_in(b, 0, BIGLOCK_Y + 32 * BIGLOCK_S + 4, W, H - (BIGLOCK_Y + 32 * BIGLOCK_S + 4), BIGLOCK_NOTE,
             wire.fg[OLED_ROLE_DIM]);
 }
@@ -226,9 +481,11 @@ static void draw_button(const Band *b, const Button *btn, int permille)
         text(b, tx, ty, label, wire.fg[OLED_ROLE_TEXT], fx, x + w);
         return;
     }
-    fill(b, x, y, w, h, btn->primary ? wire.select_bg : wire.bg);
-    frame(b, x, y, w, h, 1, btn->primary ? wire.select_bg : wire.rule);
-    text_in(b, x, y, w, h, btn->label, btn->primary ? wire.select_fg : wire.fg[OLED_ROLE_TEXT]);
+    /* The website's buttons: green on a dark face with a green edge, or
+       filled green with dark text. */
+    fill(b, x, y, w, h, btn->primary ? wire.select_bg : lw.face);
+    frame(b, x, y, w, h, 1, btn->primary ? wire.select_bg : lw.edge);
+    text_in(b, x, y, w, h, btn->label, btn->primary ? wire.select_fg : wire.fg[OLED_ROLE_ACCENT]);
 }
 
 /* The scrollbar: a 4-px track on the right edge between the title and the
@@ -246,7 +503,7 @@ static void draw_scroll(const Band *b, OledScroll sc)
     if (thumb < 24) thumb = 24;
     int top = sc.top < 0 ? 0 : sc.top > sc.total - sc.visible ? sc.total - sc.visible : sc.top;
     const int y = SCROLL_Y0 + (len - thumb) * top / (sc.total - sc.visible);
-    fill(b, SCROLL_X, SCROLL_Y0, SCROLL_W, len, wire.gray[10]);
+    fill(b, SCROLL_X, SCROLL_Y0, SCROLL_W, len, lw.line);
     fill(b, SCROLL_X, y, SCROLL_W, thumb, wire.fg[OLED_ROLE_ACCENT]);
 }
 
@@ -311,17 +568,25 @@ static esp_err_t flush_rows(int y0, int y1)
     const bool lock = !picture && lock_hold < 0 &&
                       (touch_ui_lock_icon(&ts) || hold_target == TOUCH_HOLD_LOCK);
     const OledScroll sc = picture ? (OledScroll){0} : oled_core_scroll();
+    /* Icons beside the rows and the title that have one. */
+    RowDeco deco[OLED_PAGES];
+    plan_rows(f.glyphs, lock ? LOCK_CLEAR_X : W - 8, deco);
+    const bool decos = !picture && f.gray == NULL;
+    /* The key spark, only beside the padlock and never on a screen that
+       asks for a decision (touch_ui_protected()). */
+    const int spark = lock && !touch_ui_protected(&ts) ? spark_step : -1;
 
     for (int y = y0; y < y1; y += BAND_ROWS) {
         const int rows = (y1 - y < BAND_ROWS) ? y1 - y : BAND_ROWS;
         panel_color_render(&f, &wire, W, H, y, rows, band);
         const Band b = {band, y, rows};
+        if (decos) draw_row_decos(&b, &f, deco);
         if (footer && y + rows > FOOT_Y0) {
             fill(&b, 0, FOOT_Y0, W, H - FOOT_Y0, wire.bg);
             draw_button(&b, &btn[0], 0);
             draw_button(&b, &btn[1], hold_target == TOUCH_HOLD_OK ? hold_permille : 0);
         }
-        if (lock) draw_lock(&b, hold_target == TOUCH_HOLD_LOCK ? hold_permille : 0);
+        if (lock) draw_lock(&b, hold_target == TOUCH_HOLD_LOCK ? hold_permille : 0, spark);
         if (lock_hold >= 0) draw_lock_hold(&b, lock_hold);
         draw_scroll(&b, sc);
         st7796_write_rows((uint16_t)y, (uint16_t)rows, band);
@@ -379,16 +644,16 @@ static void draw_key(const Band *b, int x, int y, int w, int h, const char *labe
 {
     if (b->y0 >= y + h || b->y0 + b->rows <= y) return;
     if (!enabled) {
-        frame(b, x, y, w, h, 1, wire.gray[10]);
+        frame(b, x, y, w, h, 1, lw.line);
         text_in(b, x, y, w, h, label, wire.gray[22]);
         return;
     }
     uint16_t face, edge, ink;
     switch (style) {
     case KEY_PRIMARY:
-        face = pressed ? wire.fg[OLED_ROLE_ACCENT] : wire.select_bg;
+        face = pressed ? lw.pressed : wire.select_bg;
         edge = face;
-        ink = pressed ? wire.bg : wire.select_fg;
+        ink = wire.select_fg;
         break;
     case KEY_DANGER:
         face = pressed ? wire.fg[OLED_ROLE_DANGER] : wire.bg;
@@ -396,8 +661,8 @@ static void draw_key(const Band *b, int x, int y, int w, int h, const char *labe
         ink = pressed ? wire.bg : wire.fg[OLED_ROLE_DANGER];
         break;
     default:
-        face = pressed ? wire.select_bg : wire.gray[9];
-        edge = pressed ? wire.select_bg : wire.gray[18];
+        face = pressed ? wire.select_bg : lw.face;
+        edge = pressed ? wire.select_bg : lw.line;
         ink = pressed ? wire.select_fg : wire.fg[OLED_ROLE_TEXT];
         break;
     }
@@ -451,7 +716,7 @@ static void pin_pad_fn(const Band *b, const void *v)
     for (int i = 0; i < n; i++) {
         const int cx = lx + 11 + i * 22, cy = 100;
         if (i < c->p->len) disc(b, cx, cy, 7, 0, wire.fg[OLED_ROLE_TEXT]);
-        else disc(b, cx, cy, 7, 5, wire.gray[24]);
+        else disc(b, cx, cy, 7, 5, wire.fg[OLED_ROLE_DIM]);
     }
     if (c->status) text(b, lx, 140, c->status, wire.fg[OLED_ROLE_DIM], lx, lx + lw);
     for (int k = 0; k < PIN_PAD_KEYS; k++) {
@@ -517,7 +782,7 @@ static void seed_fn(const Band *b, const void *v)
         const bool on = seed_keys_key_enabled(c->k, key);
         if (key >= SEED_KEY_SUGG0) {
             if (!on) {
-                frame(b, r.x, r.y, r.w, r.h, 1, wire.gray[6]);
+                frame(b, r.x, r.y, r.w, r.h, 1, lw.line);
                 continue;
             }
             /* The only word left is offered as the obvious next tap. */
@@ -587,8 +852,8 @@ static void flow_fn(const Band *b, const void *v)
         if (!seed_flow_key_rect(f, SEED_FLOW_KEY_CELL0 + i, &r)) continue;
         if (b->y0 >= r.y + r.h || b->y0 + b->rows <= r.y) continue;
         const bool lit = f->lit == SEED_FLOW_KEY_CELL0 + i;
-        fill(b, r.x, r.y, r.w, r.h, lit ? wire.select_bg : wire.gray[6]);
-        frame(b, r.x, r.y, r.w, r.h, 2, f->recheck[i] ? wire.fg[OLED_ROLE_WARN] : wire.gray[16]);
+        fill(b, r.x, r.y, r.w, r.h, lit ? wire.select_bg : lw.face);
+        frame(b, r.x, r.y, r.w, r.h, 2, f->recheck[i] ? wire.fg[OLED_ROLE_WARN] : lw.line);
         char num[12];
         snprintf(num, sizeof num, "%2d", i + 1);
         const int ty = r.y + (r.h - panel_font_spleen16x32.h) / 2;
@@ -603,7 +868,7 @@ static void flow_fn(const Band *b, const void *v)
                   len = SEED_FLOW_ROWS_SHOWN * (SEED_FLOW_CELL_H + SEED_FLOW_CELL_GAPY) - SEED_FLOW_CELL_GAPY;
         const int thumb = len * SEED_FLOW_ROWS_SHOWN / rows;
         const int y = y0 + (len - thumb) * f->review_top / (rows - SEED_FLOW_ROWS_SHOWN);
-        fill(b, SCROLL_X, y0, SCROLL_W, len, wire.gray[10]);
+        fill(b, SCROLL_X, y0, SCROLL_W, len, lw.line);
         fill(b, SCROLL_X, y, SCROLL_W, thumb, wire.fg[OLED_ROLE_ACCENT]);
     }
     seed_flow_key_rect(f, SEED_FLOW_KEY_EXIT, &r);
@@ -629,6 +894,82 @@ esp_err_t oled_st7796_draw_seed_flow(const SeedFlow *f, int permille, int y0, in
 {
     const FlowCtx c = {f, permille};
     return draw_widget(flow_fn, &c, y0, y1);
+}
+
+/* --------------------------------------------------------- boot screen */
+
+/*
+ * The website's boot screen (leekwallet-zcash-web, .boot): the logo with its
+ * glow on the left, the wordmark under it, and on the right the boot lines
+ * appearing one by one, each ending in a green OK, over a progress bar.
+ * 480x320 is too short to stack them as the website does.
+ */
+#define BOOT_LOGO_X   12
+#define BOOT_LOGO_Y   8                               /* 2x: 148 x 174 px */
+#define BOOT_WORD_Y   192
+#define BOOT_ZEC_Y    228
+#define BOOT_LINE_X   200
+#define BOOT_LINE_X1  (W - 10)
+#define BOOT_LINE_Y0  14
+#define BOOT_LINE_DY  38
+#define BOOT_BAR_Y    252
+#define BOOT_BAR_H    14
+#define BOOT_FOOT_Y   282
+
+typedef struct {
+    const LookBootLine *lines;
+    int n, shown, permille;
+    const char *note;
+} BootCtx;
+
+static void boot_fn(const Band *b, const void *v)
+{
+    const BootCtx *c = v;
+    const int cell = panel_font_spleen16x32.w;
+    const int logo_w = 2 * LOOK_LOGO_W;
+    draw_logo(b, BOOT_LOGO_X, BOOT_LOGO_Y);
+    text_glow(b, BOOT_LOGO_X + (logo_w - text_w("LeekWallet")) / 2, BOOT_WORD_Y, "LeekWallet",
+              wire.fg[OLED_ROLE_ACCENT]);
+    text(b, BOOT_LOGO_X + (logo_w - text_w("Zcash")) / 2, BOOT_ZEC_Y, "Zcash", wire.fg[OLED_ROLE_WARN], 0, W);
+    text(b, 8, BOOT_FOOT_Y, "Tap to skip", wire.fg[OLED_ROLE_DIM], 0, BOOT_LINE_X - 8);
+    for (int i = 0; i < c->n && i < c->shown && i < LOOK_BOOT_LINES_MAX; i++) {
+        const LookBootLine *l = &c->lines[i];
+        const int y = BOOT_LINE_Y0 + i * BOOT_LINE_DY;
+        if (b->y0 >= y + 32 || b->y0 + b->rows <= y) continue;
+        const int sx = BOOT_LINE_X1 - text_w(l->status);
+        text(b, BOOT_LINE_X, y, l->label, wire.fg[OLED_ROLE_TEXT], BOOT_LINE_X, sx - cell);
+        /* Dots from the label to the status, on the font's baseline. */
+        for (int x = BOOT_LINE_X + text_w(l->label) + cell / 2; x + 2 <= sx - cell / 2; x += cell / 2)
+            fill(b, x, y + 24, 2, 2, wire.fg[OLED_ROLE_DIM]);
+        const oled_role_t r = l->role > OLED_ROLE_AUTO && l->role < OLED_ROLE_COUNT ? l->role : OLED_ROLE_OK;
+        text(b, sx, y, l->status, wire.fg[r], sx, W);
+    }
+    const int bw = BOOT_LINE_X1 - BOOT_LINE_X;
+    frame(b, BOOT_LINE_X, BOOT_BAR_Y, bw, BOOT_BAR_H, 2, lw.edge);
+    const int fw = (bw - 8) * (c->permille < 0 ? 0 : c->permille > 1000 ? 1000 : c->permille) / 1000;
+    if (fw > 0) fill(b, BOOT_LINE_X + 4, BOOT_BAR_Y + 4, fw, BOOT_BAR_H - 8, wire.fg[OLED_ROLE_ACCENT]);
+    if (c->note)
+        text(b, BOOT_LINE_X1 - text_w(c->note), BOOT_FOOT_Y, c->note, wire.fg[OLED_ROLE_DIM], BOOT_LINE_X, W);
+}
+
+esp_err_t oled_st7796_draw_boot(const LookBootLine *lines, int n, int shown, int permille,
+                                const char *note)
+{
+    const BootCtx c = {lines, n, shown, permille, note};
+    return draw_widget(boot_fn, &c, 0, H);
+}
+
+esp_err_t oled_st7796_draw_boot_step(const LookBootLine *lines, int n, int shown, int permille,
+                                     const char *note)
+{
+    const BootCtx c = {lines, n, shown, permille, note};
+    esp_err_t e = ESP_OK;
+    if (shown > 0 && shown <= LOOK_BOOT_LINES_MAX) {
+        const int y = BOOT_LINE_Y0 + (shown - 1) * BOOT_LINE_DY;
+        e = draw_widget(boot_fn, &c, y, y + 32);
+    }
+    if (e == ESP_OK) e = draw_widget(boot_fn, &c, BOOT_BAR_Y, BOOT_BAR_Y + BOOT_BAR_H);
+    return e;
 }
 
 /* ------------------------------------------------------------ the rest */

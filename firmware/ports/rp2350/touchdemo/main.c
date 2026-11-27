@@ -8,10 +8,18 @@
  * the PIN pad checks nothing and the seed flow stores nothing.
  *
  * What it shows:
- *   - Main menu: a list longer than the screen (scrollbar), and LOCK as a
+ *   - Boot: the website's boot screen (look.h), the logo and six lines each
+ *     ending in OK, under 2 s, a tap skips it. Display, Touch and RNG are
+ *     real checks (the RNG one draws 32 bytes through the entropy gate);
+ *     Flash, Vault and Zcash, starred, are cosmetic here: the demo has no
+ *     store, no vault and no Zcash code, and the screen says so;
+ *   - Main menu, with an icon beside each item and the title (look.h): a list longer than the screen (scrollbar), and LOCK as a
  *     padlock top right, held LOCK_HOLD_US (3 s) through a lock screen like
  *     ui.c's, where a big padlock fills green as the hold goes on;
  *   - Sign a send: OK must be held 1.5 s ("HOLD SIGN" fills);
+ *   - Unlock: after the lock screen, the PIN pad; any 4-8 digits unlock,
+ *     and the padlock opens with the website's key spark (~0.4 s, a tap
+ *     ends it at once);
  *   - PIN pad: the shuffled pad, its order drawn from the RP2350 TRNG through
  *     random_buffer() and the entropy gate (compat/src/trng.c), new for every
  *     entry;
@@ -33,6 +41,7 @@
 #include "board.h"
 
 #include "lock-hold.h"
+#include "look.h"
 #include "memzero.h"
 #include "oled.h"
 #include "oled-core.h"
@@ -70,6 +79,11 @@ static SeedFlow seed;
 static int64_t lock_hold_at;
 
 static TouchUi t;
+
+/* The key spark after an unlock (oled_st7796_set_spark()): when it began,
+ * or 0, and the step on the glass. */
+static int64_t spark_at;
+static int spark_shown = -1;
 
 static void title(const char *s)
 {
@@ -304,7 +318,15 @@ static void widget_press(int key)
     const PinPadAction a = pin_pad_press(&pad, key, pin);
     printf("PAD key\n");   /* never which key: the layout is secret */
     memzero(pin, sizeof pin);   /* the demo checks nothing */
-    if (a == PIN_PAD_SUBMIT) screen = pad_unlock ? S_MENU : S_PIN_DONE;
+    if (a == PIN_PAD_SUBMIT && pad_unlock) {
+        /* Unlocked: back to the menu, the padlock opening in a spark. */
+        screen = S_MENU;
+        spark_at = (int64_t)time_us_64();
+        spark_shown = 0;
+        oled_st7796_set_spark(0);
+    } else if (a == PIN_PAD_SUBMIT) {
+        screen = S_PIN_DONE;
+    }
     else if (a == PIN_PAD_CANCEL) screen = pad_unlock ? S_LOCKED : S_MENU;
     if (a != PIN_PAD_NONE) draw();
     else widget_redraw_key(key, -1);
@@ -359,6 +381,70 @@ static void widget_sample(bool down, int x, int y)
     }
 }
 
+/* ---------------------------------------------------------------- boot */
+
+/* Wait up to `ms`, watching the glass: true if it was touched. */
+static bool wait_or_tap(int ms)
+{
+    const absolute_time_t end = make_timeout_time_ms((uint32_t)ms);
+    int x, y;
+    do {
+        if (touch_ft6336_read(&x, &y)) return true;
+        sleep_ms(10);
+    } while (absolute_time_diff_us(get_absolute_time(), end) > 0);
+    return false;
+}
+
+/* The boot screen: a line every LOOK_BOOT_STEP_MS, ~1.8 s in all; a tap
+ * skips the rest. Then the finger must lift (at most 1 s) so the touch that
+ * skipped is not taken by the first screen as well. */
+static void boot(bool touch)
+{
+    uint8_t probe[32];
+    random_buffer(probe, sizeof probe);
+    bool rng = false;
+    for (size_t i = 1; i < sizeof probe; i++) rng |= probe[i] != probe[0];
+    memzero(probe, sizeof probe);
+
+    const LookBootLine lines[] = {
+        {"Display", "OK", OLED_ROLE_OK},
+        {"Touch", touch ? "OK" : "FAIL", touch ? OLED_ROLE_OK : OLED_ROLE_DANGER},
+        {"RNG", rng ? "OK" : "FAIL", rng ? OLED_ROLE_OK : OLED_ROLE_DANGER},
+        {"Flash*", "OK", OLED_ROLE_OK},   /* cosmetic: the demo has no store */
+        {"Vault*", "OK", OLED_ROLE_OK},   /* no vault */
+        {"Zcash*", "OK", OLED_ROLE_OK},   /* no Zcash code */
+    };
+    const int n = (int)(sizeof lines / sizeof lines[0]);
+    const char *note = "* demo only";
+    printf("BOOT touch=%s rng=%s\n", touch ? "ok" : "FAIL", rng ? "ok" : "FAIL");
+    oled_st7796_draw_boot(lines, n, 0, 0, note);
+    bool skipped = false;
+    for (int i = 1; i <= n && !skipped; i++) {
+        skipped = wait_or_tap(LOOK_BOOT_STEP_MS);
+        if (!skipped) oled_st7796_draw_boot_step(lines, n, i, i * 1000 / n, note);
+    }
+    if (!skipped) skipped = wait_or_tap(LOOK_BOOT_HOLD_MS);
+    if (skipped) {
+        int x, y;
+        for (int k = 0; k < 100 && touch_ft6336_read(&x, &y); k++) sleep_ms(10);
+    }
+}
+
+/* The key spark's next step, or its end: a touch or another screen ends it
+ * at once, so it never holds anything up. */
+static void spark_service(bool down)
+{
+    if (!spark_at) return;
+    const int64_t now = (int64_t)time_us_64();
+    int step = (int)((now - spark_at) / (LOOK_SPARK_STEP_MS * 1000));
+    if (down || screen != S_MENU || step >= LOOK_SPARK_STEPS) step = -1;
+    if (step == spark_shown) return;
+    oled_st7796_set_spark(step);
+    if (screen == S_MENU) oled_st7796_flush_spark();
+    spark_shown = step;
+    if (step < 0) spark_at = 0;
+}
+
 /* ------------------------------------------------------------------ AXP */
 
 /* The PWR key belongs to the AXP2101 PMIC (I2C 0x34), not a GPIO. Its IRQ
@@ -401,6 +487,7 @@ int main(void)
     oled_init();
     const bool touch = touch_ft6336_init();
     touch_ui_init(&t, ST7796_WIDTH, ST7796_HEIGHT);
+    boot(touch);
     draw();
     uint8_t en[3] = {0};
     for (int i = 0; i < 3; i++) axp_read((uint8_t)(0x40 + i), &en[i]);
@@ -457,6 +544,8 @@ int main(void)
                 oled_st7796_flush_lock_hold();
             }
         }
+
+        spark_service(down);
 
         /* Hold feedback: the OK button's bar, the padlock's fill. */
         const int64_t hn = (int64_t)time_us_64();

@@ -20,6 +20,7 @@
 #define LEEK_OLED_ST7796_H
 
 #include "esp_err.h"
+#include "look.h"
 #include "pin-pad.h"
 #include "seed-flow.h"
 #include "seed-keys.h"
@@ -55,5 +56,25 @@ esp_err_t oled_st7796_draw_seed_keys(const SeedKeys *k, const char *title, int p
  *  marked words, the scrollbar and HOLD IMPORT filling to `permille`
  *  (seed_flow_hold_progress(), -1 for none). Words are drawn, never logged. */
 esp_err_t oled_st7796_draw_seed_flow(const SeedFlow *f, int permille, int y0, int y1);
+
+/* ------------------------------------------------- the look (look.h) */
+
+/** The boot screen, whole: the logo, the first `shown` of `n` lines
+ *  (LOOK_BOOT_LINES_MAX at most), the bar at `permille`, and `note` (may be
+ *  NULL) in the bottom right corner, right-aligned. */
+esp_err_t oled_st7796_draw_boot(const LookBootLine *lines, int n, int shown, int permille,
+                                const char *note);
+
+/** The same, redrawing only line `shown - 1` and the bar: one step. */
+esp_err_t oled_st7796_draw_boot_step(const LookBootLine *lines, int n, int shown, int permille,
+                                     const char *note);
+
+/** The key spark around the title row's padlock: step 0..LOOK_SPARK_STEPS-1,
+ *  or -1 for none. Kept until changed; drawn by every flush that shows the
+ *  padlock on a screen that is not touch_ui_protected(). */
+void oled_st7796_set_spark(int step);
+
+/** Redraw only the title row, where the spark is. */
+esp_err_t oled_st7796_flush_spark(void);
 
 #endif /* LEEK_OLED_ST7796_H */
