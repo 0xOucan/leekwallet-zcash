@@ -24,8 +24,11 @@
 #  define LEEK_ST7796_MADCTL 0x28
 #endif
 
+/* 75 MHz: clk_peri / 2 at 150 MHz, the fastest the SPI block gives, and
+   about what Waveshare's own demo drives this panel at. A full frame is then
+   ~33 ms instead of ~123 at 20 MHz, which is what lets a list follow a drag. */
 #ifndef LEEK_ST7796_SPI_HZ
-#  define LEEK_ST7796_SPI_HZ (20 * 1000 * 1000)
+#  define LEEK_ST7796_SPI_HZ (75 * 1000 * 1000)
 #endif
 
 bool st7796_init(void);

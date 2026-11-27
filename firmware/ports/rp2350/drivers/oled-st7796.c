@@ -975,6 +975,156 @@ esp_err_t oled_st7796_draw_boot_step(const LookBootLine *lines, int n, int shown
 
 /* ------------------------------------------------------------ the rest */
 
+/* ------------------------------------------------- phone-style lists */
+
+/* A chevron 3 px thick, `h` tall, its point at (x, y + h / 2), pointing
+ * left (dir < 0) or right. */
+static void chevron(const Band *b, int x, int y, int h, int dir, uint16_t c)
+{
+    const int half = h / 2;
+    for (int i = 0; i <= half; i++) {
+        const int dx = dir < 0 ? x + i : x - i;
+        fill(b, dir < 0 ? dx : dx - 3, y + half - i, 3, 2, c);
+        fill(b, dir < 0 ? dx : dx - 3, y + half + i, 3, 2, c);
+    }
+}
+
+/* A tick, its corner near (x, y). */
+static void tick(const Band *b, int x, int y, uint16_t c)
+{
+    for (int i = 0; i < 8; i++) fill(b, x + i, y + i, 3, 3, c);
+    for (int i = 0; i < 16; i++) fill(b, x + 8 + i, y + 8 - i, 3, 3, c);
+}
+
+static void list_switch(const Band *b, int x, int y, bool on)
+{
+    const uint16_t track = on ? lw.edge : lw.line;
+    disc(b, x + 16, y + 16, 16, 0, track);
+    disc(b, x + 42, y + 16, 16, 0, track);
+    fill(b, x + 16, y, 26, 32, track);
+    disc(b, on ? x + 42 : x + 16, y + 16, 12, 0, on ? wire.bg : wire.fg[OLED_ROLE_DIM]);
+}
+
+typedef struct {
+    const TouchList *l;
+    int scroll, pressed;
+    bool scrolling;
+} ListCtx;
+
+static void list_row(const Band *b, const ListCtx *c, int i, int top)
+{
+    const TouchList *l = c->l;
+    const TouchItem *it = &l->item[i];
+    const int h = touch_list_item_h(l, i);
+    if (b->y0 >= top + h || b->y0 + b->rows <= top) return;
+    const PanelFont *font = &panel_font_spleen16x32;
+    const uint16_t ink = it->danger ? wire.fg[OLED_ROLE_DANGER] : wire.fg[OLED_ROLE_TEXT];
+    const uint16_t dim = wire.fg[OLED_ROLE_DIM];
+
+    if (it->kind == TOUCH_ITEM_SECTION) {
+        text(b, 16, top + h - font->h, it->label, dim, 0, W);
+        return;
+    }
+    if (it->kind == TOUCH_ITEM_SLIDER) {
+        const int span = TOUCH_LIST_SLIDER_X1 - TOUCH_LIST_SLIDER_X0;
+        const int pos = TOUCH_LIST_SLIDER_X0 +
+                        (l->slider_max > 0 ? span * l->slider_value / l->slider_max : 0);
+        text(b, (W - text_w(l->slider_text)) / 2, top + 10, l->slider_text,
+             wire.fg[OLED_ROLE_ACCENT], 0, W);
+        const int ty = top + 76;
+        fill(b, TOUCH_LIST_SLIDER_X0, ty - 4, span, 8, lw.line);
+        fill(b, TOUCH_LIST_SLIDER_X0, ty - 4, pos - TOUCH_LIST_SLIDER_X0, 8,
+             wire.fg[OLED_ROLE_ACCENT]);
+        disc(b, pos, ty, 20, 0, c->pressed == i ? wire.fg[OLED_ROLE_ACCENT]
+                                                : wire.fg[OLED_ROLE_TEXT]);
+        return;
+    }
+    if (c->pressed == i) fill(b, 0, top, W, h, lw.line);
+    fill(b, 0, top + h - 1, W, 1, blend_wire(wire.bg, lw.line, 1, 2));
+
+    const LookIcon icon = look_icon_for(it->label);
+    if (icon != LOOK_ICON_NONE) {
+        draw_icon(b, icon, 16, top + (h - ICON_BOX) / 2,
+                  it->danger ? wire.fg[OLED_ROLE_DANGER] : wire.fg[OLED_ROLE_ACCENT]);
+    }
+    /* Right to left: the control, then the value, then the label in what
+       is left. */
+    int right = W - 16;
+    const int my = top + (h - font->h) / 2;
+    switch (it->kind) {
+    case TOUCH_ITEM_NAV:
+        chevron(b, W - 18, top + 21, 22, +1, dim);
+        right = W - 50;
+        break;
+    case TOUCH_ITEM_SWITCH:
+        list_switch(b, W - 74, top + 16, it->on);
+        right = W - 86;
+        break;
+    case TOUCH_ITEM_CHOICE:
+        if (it->on) tick(b, W - 48, top + 26, wire.fg[OLED_ROLE_ACCENT]);
+        right = W - 56;
+        break;
+    default:
+        break;
+    }
+    if (it->value[0]) {
+        const int vw = text_w(it->value);
+        text(b, right - vw, my, it->value, dim, 0, W);
+        right -= vw + 16;
+    }
+    text(b, 56, my, it->label, ink, 56, right);
+}
+
+static void list_fn(const Band *b, const void *ctx)
+{
+    const ListCtx *c = ctx;
+    const TouchList *l = c->l;
+    const PanelFont *font = &panel_font_spleen16x32;
+
+    /* The rows, clipped under the header. */
+    if (b->y0 + b->rows > TOUCH_LIST_HEADER_H) {
+        int top = TOUCH_LIST_HEADER_H - c->scroll;
+        for (int i = 0; i < l->n; i++) {
+            list_row(b, c, i, top);
+            top += touch_list_item_h(l, i);
+        }
+        const int max = touch_list_max_scroll(l);
+        if (c->scrolling && max > 0) {
+            const int track = H - TOUCH_LIST_HEADER_H;
+            int bh = track * track / (track + max);
+            if (bh < 30) bh = 30;
+            int s = c->scroll < 0 ? 0 : (c->scroll > max ? max : c->scroll);
+            fill(b, W - 7, TOUCH_LIST_HEADER_H + (track - bh) * s / max, 4, bh,
+                 wire.fg[OLED_ROLE_ACCENT]);
+        }
+    }
+    /* The header, over anything scrolled under it. */
+    if (b->y0 < TOUCH_LIST_HEADER_H) {
+        fill(b, 0, 0, W, TOUCH_LIST_HEADER_H, wire.bg);
+        fill(b, 0, TOUCH_LIST_HEADER_H - 1, W, 1, lw.line);
+        int tx = 16;
+        if (!l->root) {
+            if (c->pressed == TOUCH_LIST_HIT_BACK) {
+                fill(b, 0, 0, TOUCH_LIST_BACK_W, TOUCH_LIST_HEADER_H - 1, lw.line);
+            }
+            chevron(b, 22, 14, 24, -1, wire.fg[OLED_ROLE_TEXT]);
+            tx = TOUCH_LIST_BACK_W;
+        }
+        const int tr = l->lock ? W - TOUCH_LIST_LOCK_W : W - 8;
+        text(b, tx, (TOUCH_LIST_HEADER_H - font->h) / 2, l->title, wire.fg[OLED_ROLE_ACCENT],
+             tx, tr);
+        if (l->lock) draw_padlock(b, W - 46, 9, 1, 0, 0);
+    }
+}
+
+esp_err_t oled_st7796_draw_list(const TouchList *l, int scroll, int pressed, bool scrolling,
+                                int y0, int y1)
+{
+    if (l == NULL) return ESP_ERR_INVALID_ARG;
+    const ListCtx c = {l, scroll, pressed, scrolling};
+    return draw_widget(list_fn, &c, y0, y1);
+}
+
 /* ---------------------------------------------------- the Scan screen */
 
 /* The picture: the gray layer ui.c set (200 x 150) at 3/2, nearest

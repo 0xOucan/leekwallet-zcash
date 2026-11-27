@@ -9,7 +9,7 @@ BUILD   := build
 
 STORE   := ../store/kvstore.c ../store/kvstore.h
 
-TESTS := test_kvstore test_nvs_api test_camera_rp test_scan_keys
+TESTS := test_kvstore test_nvs_api test_camera_rp test_scan_keys test_touch_list
 
 all: $(addprefix $(BUILD)/,$(TESTS))
 
@@ -21,6 +21,9 @@ $(BUILD)/test_kvstore: test_kvstore.c fake_flash.c fake_flash.h $(STORE) | $(BUI
 
 $(BUILD)/test_nvs_api: test_nvs_api.c fake_flash.c fake_flash.h ../store/nvs_compat.c $(STORE) | $(BUILD)
 	$(CC) $(CFLAGS) -o $@ $(filter %.c,$^)
+
+$(BUILD)/test_touch_list: test_touch_list.c ../../../src/touch-list.c ../../../src/touch-list.h | $(BUILD)
+	$(CC) $(CFLAGS) -I../../../src -o $@ $(filter %.c,$^)
 
 $(BUILD)/test_scan_keys: test_scan_keys.c ../../../src/scan-keys.c ../../../src/scan-keys.h | $(BUILD)
 	$(CC) $(CFLAGS) -I../../../src -o $@ $(filter %.c,$^)
@@ -51,7 +54,7 @@ LOOK_CFLAGS := -O1 -g -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Wno-unused-param
 LOOK_SRC := look_preview.c fake_st7796.c ../drivers/oled-st7796.c ../look/look.c ../look/look-art.c \
             $(FW)/src/oled-core.c $(FW)/src/font5x7.c $(FW)/src/qrcode.c $(FW)/src/panel-color.c \
             $(FW)/src/touch-ui.c $(FW)/src/fonts/spleen16x32.c $(FW)/src/pin-pad.c \
-            $(FW)/src/seed-keys.c $(FW)/src/seed-flow.c $(FW)/src/scan-keys.c $(TZ)/sha2.c $(TZ)/memzero.c $(TZ)/bip39_english.c
+            $(FW)/src/seed-keys.c $(FW)/src/seed-flow.c $(FW)/src/scan-keys.c $(FW)/src/touch-list.c $(TZ)/sha2.c $(TZ)/memzero.c $(TZ)/bip39_english.c
 
 $(BUILD)/look_preview: $(LOOK_SRC) ../look/look.h ../look/look-art.h ../drivers/oled-st7796.h | $(BUILD)
 	$(CC) $(LOOK_CFLAGS) -o $@ $(filter %.c,$^)

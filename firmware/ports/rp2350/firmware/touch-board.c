@@ -34,6 +34,7 @@
 #include "seed-flow.h"
 #include "st7796.h"
 #include "touch-ft6336.h"
+#include "touch-list.h"
 #include "touch-ui.h"
 #include "ui.h"
 
@@ -90,10 +91,16 @@ static bool touch_read(int *x, int *y)
     return down;
 }
 static volatile bool poke_pending;
+/* A list is flinging or springing back: the touch task wakes the UI every
+ * poll, so the animation runs without a finger on the glass. */
+static volatile bool list_animating;
+/* The padlock was touched on a list and the lock screen took over: Cancel
+ * reads as held until the finger lifts (button_is_pressed()). */
+static volatile bool list_lock_finger;
 
 /* ----------------------------------------------- UI task state, only */
 
-typedef enum { MODE_TEXT, MODE_PIN, MODE_SEED, MODE_SCAN } Mode;
+typedef enum { MODE_TEXT, MODE_PIN, MODE_SEED, MODE_SCAN, MODE_LIST } Mode;
 
 static TouchUi t;
 static Mode mode = MODE_TEXT;
@@ -106,6 +113,14 @@ static int pad_key = -1;            /* the key under the finger, lit */
 
 static SeedFlow seed;
 static bool seed_new_flow = true;
+
+/* The phone-style list on screen (touch-list.h), its scroll and press, and
+ * what the next service pass has to redraw. */
+static TouchList tl;
+static TouchListState tls;
+static bool list_dirty_body, list_dirty_all, list_bar_shown;
+/* Settings' scroll, kept while a picker is open over it. */
+static int settings_scroll;
 
 /* The Scan screen's buttons (scan-keys.h): the one under the finger, and
  * what the buttons last showed, so a frame redraws only what changed. */
@@ -244,6 +259,73 @@ static void seed_sample(const Sample *s)
     }
 }
 
+/* ---------------------------------------------------------- lists */
+
+static void list_sample(const Sample *s)
+{
+    if (s->down && touch_ui_ignoring(&t)) return;
+    int arg = 0;
+    const int was_pressed = tls.pressed;
+    const TouchListEvent ev = touch_list_touch(&tls, &tl, s->down, s->x, s->y, s->t, &arg);
+    switch (ev) {
+    case TOUCH_LIST_EV_REDRAW:
+        if (was_pressed == TOUCH_LIST_HIT_BACK || tls.pressed == TOUCH_LIST_HIT_BACK) {
+            list_dirty_all = true;
+        } else {
+            list_dirty_body = true;
+        }
+        break;
+    case TOUCH_LIST_EV_TAP:
+        /* Lit for this frame, then whatever the row opens. */
+        oled_st7796_draw_list(&tl, tls.scroll, arg, false, TOUCH_LIST_HEADER_H, ST7796_HEIGHT);
+        ui_touch_list_tap(arg);
+        ui_invalidate();
+        break;
+    case TOUCH_LIST_EV_BACK:
+        ui_touch_list_back();
+        ui_invalidate();
+        break;
+    case TOUCH_LIST_EV_LOCK_DOWN:
+        /* The main menu's Cancel opens the lock screen, which locks once
+         * Cancel has been held LOCK_HOLD_US: this finger is that hold. */
+        list_lock_finger = true;
+        post(BUTTON_CANCEL);
+        break;
+    case TOUCH_LIST_EV_SLIDER:
+        ui_touch_list_slider(arg, false);
+        break;
+    case TOUCH_LIST_EV_SLIDER_DONE:
+        ui_touch_list_slider(arg, true);
+        break;
+    default:
+        break;
+    }
+}
+
+/* After the samples of one pass: the momentum, then one redraw for all of
+ * it, so a drag never queues frames behind the finger. */
+static void list_service(void)
+{
+    if (mode != MODE_LIST) {
+        list_animating = false;
+        return;
+    }
+    if (touch_list_moving(&tls) && touch_list_tick(&tls, &tl, esp_timer_get_time())) {
+        list_dirty_body = true;
+    }
+    list_animating = touch_list_moving(&tls);
+    const bool bar = tls.dragging || list_animating;
+    if (bar != list_bar_shown) list_dirty_body = true;
+    if (list_dirty_all) {
+        oled_st7796_draw_list(&tl, tls.scroll, tls.pressed, bar, 0, ST7796_HEIGHT);
+    } else if (list_dirty_body) {
+        oled_st7796_draw_list(&tl, tls.scroll, tls.pressed, bar, TOUCH_LIST_HEADER_H,
+                              ST7796_HEIGHT);
+    }
+    list_bar_shown = bar;
+    list_dirty_all = list_dirty_body = false;
+}
+
 /* --------------------------------------------------------- scan screen */
 
 static OledScanView scan_view(void)
@@ -370,6 +452,7 @@ void touch_board_service(void)
     poke_pending = false;
     Sample s;
     while (xQueueReceive(sample_queue, &s, 0) == pdTRUE) {
+        if (!s.down) list_lock_finger = false;
         if (mode == MODE_TEXT) {
             text_sample(&s);
             continue;
@@ -381,10 +464,12 @@ void touch_board_service(void)
         touch_ui_sample(&t, &snap, s.down, s.x, s.y, s.t, &ignored);
         if (mode == MODE_PIN) pad_sample(&s);
         else if (mode == MODE_SCAN) scan_sample(&s);
+        else if (mode == MODE_LIST) list_sample(&s);
         else seed_sample(&s);
     }
     hold_feedback();
     spark_service();
+    list_service();
 }
 
 /* ------------------------------------------------------------- flush */
@@ -397,6 +482,8 @@ void touch_board_flush(bool overlay)
     if (!overlay && ui_touch_pin_screen(title)) m = MODE_PIN;
     else if (!overlay && ui_touch_seed_screen(title)) m = MODE_SEED;
     else if (!overlay && screen == SCREEN_SCAN && LEEK_HAS_CAMERA) m = MODE_SCAN;
+    static TouchList next;
+    if (m == MODE_TEXT && !overlay && ui_touch_list(&next)) m = MODE_LIST;
 
     bool changed = screen != last_screen || m != mode;
     const int64_t now = esp_timer_get_time();
@@ -422,6 +509,38 @@ void touch_board_flush(bool overlay)
         mode = m;
         oled_st7796_draw_seed_flow(&seed, seed_flow_hold_progress(&seed, now), 0, ST7796_HEIGHT);
         seed.dirty_y0 = seed.dirty_y1 = 0;
+    } else if (m == MODE_LIST) {
+        if (mode == MODE_PIN) {
+            pin_pad_wipe(&pad);
+            pad_new_entry = true;
+        } else if (mode == MODE_SEED) {
+            seed_flow_wipe(&seed);
+            seed_new_flow = true;
+        }
+        if (changed) {
+            oled_st7796_set_hold(TOUCH_HOLD_NONE, 0);
+            shown_hold = TOUCH_HOLD_NONE;
+            shown_permille = -1;
+        }
+        const bool same_list = mode == MODE_LIST && next.id == tl.id;
+        const int old_id = mode == MODE_LIST ? tl.id : -1;
+        mode = m;
+        tl = next;
+        if (same_list) {
+            touch_list_clamp(&tls, &tl);
+        } else {
+            /* Settings keeps its place while a picker is open over it. */
+            const int keep = old_id == 20 ? tls.scroll : -1;
+            const bool from_picker = old_id >= 30 && old_id < 40;
+            touch_list_reset(&tls);
+            if (keep >= 0) settings_scroll = keep;
+            if (tl.id == 20 && from_picker) {
+                tls.scroll = settings_scroll;
+                touch_list_clamp(&tls, &tl);
+            }
+        }
+        oled_st7796_draw_list(&tl, tls.scroll, TOUCH_LIST_HIT_NONE, false, 0, ST7796_HEIGHT);
+        list_bar_shown = false;
     } else if (m == MODE_SCAN) {
         if (mode == MODE_PIN) {
             pin_pad_wipe(&pad);
@@ -507,7 +626,7 @@ static void touch_task(void *arg)
         const bool down = touch_read(&x, &y);
         if (!down && !delivered_down) {
             /* Idle: nothing to say, unless the spark wants its next step. */
-            if (spark_active && !poke_pending) {
+            if ((spark_active || list_animating) && !poke_pending) {
                 poke_pending = true;
                 const button_event_t e = {.id = BUTTON_NONE, .timestamp = esp_timer_get_time()};
                 if (xQueueSend(button_queue, &e, 0) != pdTRUE) poke_pending = false;
@@ -587,8 +706,9 @@ QueueHandle_t button_get_queue(void)
 
 bool button_is_pressed(button_id_t id)
 {
-    /* Only Cancel can be "held": the padlock under the finger. */
-    return id == BUTTON_CANCEL && touch_ui_cancel_held(&t);
+    /* Only Cancel can be "held": the padlock under the finger, on a text
+     * screen's title row or on a list's header. */
+    return id == BUTTON_CANCEL && (touch_ui_cancel_held(&t) || list_lock_finger);
 }
 
 static bool knob_reversed;

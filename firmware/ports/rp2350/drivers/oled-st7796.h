@@ -24,6 +24,7 @@
 #include "pin-pad.h"
 #include "seed-flow.h"
 #include "seed-keys.h"
+#include "touch-list.h"
 #include "touch-ui.h"
 
 /** The hold in progress (touch_ui_hold_target(), touch_ui_hold_progress()),
@@ -56,6 +57,15 @@ esp_err_t oled_st7796_draw_seed_keys(const SeedKeys *k, const char *title, int p
  *  marked words, the scrollbar and HOLD IMPORT filling to `permille`
  *  (seed_flow_hold_progress(), -1 for none). Words are drawn, never logged. */
 esp_err_t oled_st7796_draw_seed_flow(const SeedFlow *f, int permille, int y0, int y1);
+
+/* ------------------------------------------ phone-style lists (touch-list.h) */
+
+/** A list, rows [y0, y1) of the panel: the header (back arrow, title,
+ *  padlock), the rows at `scroll`, `pressed` (a row, or TOUCH_LIST_HIT_BACK)
+ *  lit, and the scrollbar while `scrolling`. A drag redraws from
+ *  TOUCH_LIST_HEADER_H down: the header does not move. */
+esp_err_t oled_st7796_draw_list(const TouchList *l, int scroll, int pressed, bool scrolling,
+                                int y0, int y1);
 
 /* --------------------------------------------- the Scan screen (camera) */
 

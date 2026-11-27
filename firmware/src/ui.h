@@ -11,6 +11,7 @@
 #include "button.h"
 #include "leek-wallet.h"
 #include "board.h"
+#include "touch-list.h"
 
 /**
  * How many BIP44 accounts the device offers on its own screens (T45).
@@ -423,5 +424,25 @@ bool ui_touch_seed_screen(char title[22]);
 bool ui_touch_seed_import(const uint16_t *words, int n);
 /** The flow's EXIT: wiped, back to the main menu. */
 void ui_touch_seed_cancel(void);
+
+/* ---------------------------------------------------------------------------
+ * Touch lists (touch-list.h)
+ *
+ * A touch board draws the main menu, Settings and the value pickers as
+ * phone-style lists. After each ui_render():
+ *
+ *   if (ui_touch_list(&list)) -> draw it; a tapped row -> ui_touch_list_tap(),
+ *      "<" -> ui_touch_list_back(), a slider -> ui_touch_list_slider();
+ *   else the screens above, or the knob screen through touch-ui.h.
+ * ---------------------------------------------------------------------------
+ */
+/** True if the screen is a list; `out` gets its rows. */
+bool ui_touch_list(TouchList *out);
+/** Row `row` of the last ui_touch_list() tapped: opened, flipped or chosen. */
+void ui_touch_list_tap(int row);
+/** The back arrow: a picker back to Settings, Settings to the menu. */
+void ui_touch_list_back(void);
+/** The slider moved to `value` (live), or was let go there (`done`). */
+void ui_touch_list_slider(int value, bool done);
 
 #endif /* UI_H */

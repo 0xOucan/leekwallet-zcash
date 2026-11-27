@@ -19,6 +19,7 @@
 #include "oled.h"
 #include "pin-pad.h"
 #include "scan-keys.h"
+#include "touch-list.h"
 #include "seed-flow.h"
 #include "st7796.h"
 
@@ -263,6 +264,70 @@ int main(int argc, char **argv)
     oled_st7796_draw_scan_key(&sv, SCAN_KEY_MIRROR);
     oled_st7796_draw_scan_key(&sv, SCAN_KEY_ROTATE);
     save("14-scan-mirrored");
+
+    /* The phone-style lists. */
+    {
+        TouchList l;
+        memset(&l, 0, sizeof l);
+        snprintf(l.title, sizeof l.title, "LeekWallet");
+        l.root = l.lock = true;
+        const char *menu_rows[] = {"Wallet Info", "Receive", "View key", "Scan", "Check address",
+                                   "Temp Seed", "Settings"};
+        for (int i = 0; i < 7; i++) {
+            l.item[l.n].kind = TOUCH_ITEM_NAV;
+            snprintf(l.item[l.n++].label, TOUCH_LIST_LABEL, "%s", menu_rows[i]);
+        }
+        check(oled_st7796_draw_list(&l, 0, 1, false, 0, ST7796_HEIGHT) == ESP_OK, "menu drawn");
+        save("15-list-menu");
+
+        memset(&l, 0, sizeof l);
+        snprintf(l.title, sizeof l.title, "Settings");
+        const struct { int kind; const char *label, *value; bool on, danger; } rows[] = {
+            {TOUCH_ITEM_SECTION, "Wallet", "", false, false},
+            {TOUCH_ITEM_NAV, "Show Seed", "", false, false},
+            {TOUCH_ITEM_NAV, "Account", "#0", false, false},
+            {TOUCH_ITEM_NAV, "Network", "Mainnet", false, false},
+            {TOUCH_ITEM_SECTION, "Device", "", false, false},
+            {TOUCH_ITEM_NAV, "Brightness", "100%", false, false},
+            {TOUCH_ITEM_SWITCH, "True preview", "", true, false},
+            {TOUCH_ITEM_NAV, "Auto-lock", "5 min", false, false},
+            {TOUCH_ITEM_SWITCH, "Word blocks", "", false, false},
+            {TOUCH_ITEM_SECTION, "Danger zone", "", false, false},
+            {TOUCH_ITEM_NAV, "Wipe Device", "", false, true},
+        };
+        for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+            TouchItem *it = &l.item[l.n++];
+            it->kind = (uint8_t)rows[i].kind;
+            it->on = rows[i].on;
+            it->danger = rows[i].danger;
+            snprintf(it->label, sizeof it->label, "%s", rows[i].label);
+            snprintf(it->value, sizeof it->value, "%s", rows[i].value);
+        }
+        oled_st7796_draw_list(&l, 0, TOUCH_LIST_HIT_NONE, false, 0, ST7796_HEIGHT);
+        save("16-list-settings");
+        oled_st7796_draw_list(&l, 180, TOUCH_LIST_HIT_NONE, true, 0, ST7796_HEIGHT);
+        save("17-list-settings-scrolled");
+
+        memset(&l, 0, sizeof l);
+        snprintf(l.title, sizeof l.title, "Account");
+        for (int i = 0; i < 10; i++) {
+            l.item[l.n].kind = TOUCH_ITEM_CHOICE;
+            l.item[l.n].on = i == 2;
+            snprintf(l.item[l.n++].label, TOUCH_LIST_LABEL, "Account %d", i);
+        }
+        oled_st7796_draw_list(&l, 0, TOUCH_LIST_HIT_NONE, false, 0, ST7796_HEIGHT);
+        save("18-list-account");
+
+        memset(&l, 0, sizeof l);
+        snprintf(l.title, sizeof l.title, "Brightness");
+        l.n = 1;
+        l.item[0].kind = TOUCH_ITEM_SLIDER;
+        l.slider_max = 26;
+        l.slider_value = 20;
+        snprintf(l.slider_text, sizeof l.slider_text, "40%%");
+        oled_st7796_draw_list(&l, 0, TOUCH_LIST_HIT_NONE, false, 0, ST7796_HEIGHT);
+        save("19-list-brightness");
+    }
 
     if (failures) {
         fprintf(stderr, "%d check(s) failed\n", failures);

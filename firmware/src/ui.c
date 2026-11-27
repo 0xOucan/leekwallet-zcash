@@ -3845,6 +3845,224 @@ static void screen_settings_on_button(button_id_t btn)
 }
 
 /* ============================================================================
+ * Touch lists (touch-list.h): the menus and Settings as phone-style lists
+ * ============================================================================
+ *
+ * A touch board draws these screens itself (rows that open on a tap, a back
+ * arrow, drag scrolling) and calls back here. Every action goes through the
+ * code the knob drives, so storage, logging and the guards stay in one place;
+ * what is new is the pickers, which replace values that cycled one press at
+ * a time (Account 0-9, Network, Auto-lock) with a list to choose from, and
+ * the backlight as a slider.
+ */
+typedef enum {
+    TOUCH_PICK_NONE,
+    TOUCH_PICK_ACCOUNT,
+    TOUCH_PICK_NETWORK,
+    TOUCH_PICK_AUTOLOCK,
+    TOUCH_PICK_BRIGHTNESS,
+} TouchPicker;
+static TouchPicker touch_picker;
+/* List row -> menu index, SettingsAction or choice; -1 for a heading. */
+static int touch_map[TOUCH_LIST_MAX];
+
+static TouchItem *touch_add(TouchList *l, uint8_t kind, const char *label, int map)
+{
+    if (l->n >= TOUCH_LIST_MAX) return NULL;
+    TouchItem *it = &l->item[l->n];
+    memset(it, 0, sizeof *it);
+    it->kind = kind;
+    snprintf(it->label, sizeof it->label, "%s", label);
+    touch_map[l->n++] = map;
+    return it;
+}
+
+static void touch_settings_list(TouchList *l)
+{
+    TouchItem *it;
+    l->id = 20;
+    snprintf(l->title, sizeof l->title, "Settings");
+    touch_add(l, TOUCH_ITEM_SECTION, "Wallet", -1);
+    touch_add(l, TOUCH_ITEM_NAV, "Show Seed", SET_SHOW_SEED);
+    touch_add(l, TOUCH_ITEM_NAV, "New Wallet", SET_NEW_WALLET);
+    touch_add(l, TOUCH_ITEM_NAV, "Import Wallet", SET_IMPORT_WALLET);
+    touch_add(l, TOUCH_ITEM_NAV, "Passphrase", SET_PASSPHRASE);
+    if ((it = touch_add(l, TOUCH_ITEM_NAV, "Account", SET_ACCOUNT)))
+        snprintf(it->value, sizeof it->value, "#%u", (unsigned)hd_account);
+    if ((it = touch_add(l, TOUCH_ITEM_NAV, "Network", SET_NETWORK)))
+        snprintf(it->value, sizeof it->value, "%s", zcash_network ? "Testnet" : "Mainnet");
+    touch_add(l, TOUCH_ITEM_SECTION, "Device", -1);
+#if UI_COLOR_CODE
+    if (color_panel() && (it = touch_add(l, TOUCH_ITEM_NAV, "Brightness", SET_BRIGHTNESS)))
+        bl_level_label(backlight_level, it->value, sizeof it->value);
+#endif
+#if UI_HAS_PREVIEW_SETTING
+    if ((it = touch_add(l, TOUCH_ITEM_SWITCH, "True preview", SET_PREVIEW)))
+        it->on = camera_preview_true_exposure();
+#endif
+    if ((it = touch_add(l, TOUCH_ITEM_NAV, "Auto-lock", SET_AUTOLOCK)))
+        snprintf(it->value, sizeof it->value, "%s", lock_timeout_label(lock_timeout_choice));
+    if ((it = touch_add(l, TOUCH_ITEM_SWITCH, "Word blocks", SET_ENTRY_STYLE)))
+        it->on = mnemonic_entry_blocks_enabled();
+    touch_add(l, TOUCH_ITEM_NAV, "Change PIN", SET_CHANGE_PIN);
+#if UI_HAS_SE_BACKUP
+    touch_add(l, TOUCH_ITEM_NAV, "Secure element", SET_SECURE_ELEMENT);
+#endif
+#if LEEK_HAS_BLE
+    if ((it = touch_add(l, TOUCH_ITEM_ACTION, "Link", SET_TRANSPORT)))
+        snprintf(it->value, sizeof it->value, "%s", transport_label(transport_get()));
+    touch_add(l, TOUCH_ITEM_NAV, "BLE Name", SET_BLE_NAME);
+#endif
+    touch_add(l, TOUCH_ITEM_ACTION, "USB HID Test", SET_USB);
+    touch_add(l, TOUCH_ITEM_SECTION, "Danger zone", -1);
+    if ((it = touch_add(l, TOUCH_ITEM_NAV, "Wipe Device", SET_WIPE))) it->danger = true;
+}
+
+bool ui_touch_list(TouchList *l)
+{
+    if (l == NULL) return false;
+    if (current_screen != SCREEN_SETTINGS) touch_picker = TOUCH_PICK_NONE;
+    memset(l, 0, sizeof *l);
+    if (current_screen == SCREEN_MAIN_MENU) {
+        menu_rebuild();
+        l->id = 10;
+        snprintf(l->title, sizeof l->title, "LeekWallet");
+        l->root = true;
+        l->lock = true;
+        for (int i = 0; i < menu_item_count; i++) {
+            touch_add(l, TOUCH_ITEM_NAV, menu_action_label(menu_actions[i]), i);
+        }
+        return true;
+    }
+    if (current_screen != SCREEN_SETTINGS) return false;
+    TouchItem *it;
+    switch (touch_picker) {
+    case TOUCH_PICK_ACCOUNT:
+        l->id = 30;
+        snprintf(l->title, sizeof l->title, "Account");
+        for (int i = 0; i < HD_ACCOUNT_COUNT; i++) {
+            char name[16];
+            snprintf(name, sizeof name, "Account %d", i);
+            if ((it = touch_add(l, TOUCH_ITEM_CHOICE, name, i))) it->on = (uint32_t)i == hd_account;
+        }
+        return true;
+    case TOUCH_PICK_NETWORK:
+        l->id = 31;
+        snprintf(l->title, sizeof l->title, "Network");
+        if ((it = touch_add(l, TOUCH_ITEM_CHOICE, "Mainnet", 0))) it->on = !zcash_network;
+        if ((it = touch_add(l, TOUCH_ITEM_CHOICE, "Testnet", 1))) it->on = zcash_network;
+        return true;
+    case TOUCH_PICK_AUTOLOCK:
+        l->id = 32;
+        snprintf(l->title, sizeof l->title, "Auto-lock");
+        for (int i = 0; i < (int)LOCK_TIMEOUT_COUNT; i++) {
+            if ((it = touch_add(l, TOUCH_ITEM_CHOICE, lock_timeout_label(i), i)))
+                it->on = i == lock_timeout_choice;
+        }
+        return true;
+#if UI_COLOR_CODE
+    case TOUCH_PICK_BRIGHTNESS:
+        l->id = 33;
+        snprintf(l->title, sizeof l->title, "Brightness");
+        touch_add(l, TOUCH_ITEM_SLIDER, "Screen", 0);
+        l->slider_value = backlight_level;
+        l->slider_max = BL_LEVEL_COUNT - 1;
+        bl_level_label(backlight_level, l->slider_text, sizeof l->slider_text);
+        return true;
+#endif
+    default:
+        touch_settings_list(l);
+        return true;
+    }
+}
+
+void ui_touch_list_tap(int row)
+{
+    if (row < 0 || row >= TOUCH_LIST_MAX) return;
+    const int m = touch_map[row];
+    if (m < 0) return;
+    lock_note_activity();
+    if (current_screen == SCREEN_MAIN_MENU) {
+        if (m >= menu_item_count) return;
+        menu_selection = m;
+        screen_main_menu_on_button(BUTTON_ACCEPT);
+        return;
+    }
+    if (current_screen != SCREEN_SETTINGS) return;
+    switch (touch_picker) {
+    case TOUCH_PICK_ACCOUNT:
+        hd_account_set((uint32_t)m);
+        ESP_LOGI(TAG, "Account %u selected", (unsigned)hd_account);
+        touch_picker = TOUCH_PICK_NONE;
+        break;
+    case TOUCH_PICK_NETWORK:
+        if ((m != 0) != (zcash_network != 0)) zcash_network_toggle();
+        ESP_LOGI(TAG, "Network: %s", zcash_network ? "testnet" : "mainnet");
+        touch_picker = TOUCH_PICK_NONE;
+        break;
+    case TOUCH_PICK_AUTOLOCK:
+        lock_timeout_choice = m;
+        lock_timeout_save();
+        ESP_LOGI(TAG, "Auto-lock set to %s", lock_timeout_label(lock_timeout_choice));
+        touch_picker = TOUCH_PICK_NONE;
+        break;
+    case TOUCH_PICK_BRIGHTNESS:
+        break;   /* the slider reports through ui_touch_list_slider() */
+    default:
+        switch ((SettingsAction)m) {
+        case SET_ACCOUNT:    touch_picker = TOUCH_PICK_ACCOUNT;    break;
+        case SET_NETWORK:    touch_picker = TOUCH_PICK_NETWORK;    break;
+        case SET_AUTOLOCK:   touch_picker = TOUCH_PICK_AUTOLOCK;   break;
+#if UI_COLOR_CODE
+        case SET_BRIGHTNESS: touch_picker = TOUCH_PICK_BRIGHTNESS; break;
+#endif
+        default:
+            /* Switches and the rest: what the knob's OK does on that row. */
+            settings_selection = m;
+            screen_settings_on_button(BUTTON_ACCEPT);
+            return;
+        }
+        break;
+    }
+    ui_invalidate();
+}
+
+void ui_touch_list_back(void)
+{
+    lock_note_activity();
+    if (current_screen == SCREEN_SETTINGS && touch_picker != TOUCH_PICK_NONE) {
+        touch_picker = TOUCH_PICK_NONE;
+        ui_invalidate();
+        return;
+    }
+    if (current_screen == SCREEN_SETTINGS) {
+        ui_set_screen(SCREEN_MAIN_MENU);
+    }
+}
+
+void ui_touch_list_slider(int value, bool done)
+{
+#if UI_COLOR_CODE
+    if (current_screen != SCREEN_SETTINGS || touch_picker != TOUCH_PICK_BRIGHTNESS) return;
+    lock_note_activity();
+    if (value < 0) value = 0;
+    if (value > BL_LEVEL_COUNT - 1) value = BL_LEVEL_COUNT - 1;
+    backlight_level = (uint8_t)value;
+    backlight_show(backlight_level);
+    if (done) {
+        backlight_save();
+        char pct[8];
+        bl_level_label(backlight_level, pct, sizeof pct);
+        ESP_LOGI(TAG, "Screen backlight %s (level %u)", pct, (unsigned)backlight_level);
+    }
+    ui_invalidate();
+#else
+    (void)value;
+    (void)done;
+#endif
+}
+
+/* ============================================================================
  * QR Out Screen
  *
  * The return path (qr-out.h). qr-out.c owns which
