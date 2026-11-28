@@ -31,6 +31,11 @@
  *  or TOUCH_HOLD_NONE. Kept until changed. */
 void oled_st7796_set_hold(TouchHoldTarget target, int permille);
 
+/** Where a full-screen QR's side buttons come from (touch-board.c sets
+ *  ui_touch_qr_keys(); unset, a QR is drawn with none). */
+typedef void (*OledQrKeysFn)(const char **back, const char **ok, bool *steps);
+void oled_st7796_set_qr_keys(OledQrKeysFn fn);
+
 /** Redraw only the rows the hold's fill is in. */
 esp_err_t oled_st7796_flush_hold(void);
 

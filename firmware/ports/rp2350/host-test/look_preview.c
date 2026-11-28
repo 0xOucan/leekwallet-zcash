@@ -28,6 +28,13 @@ extern uint16_t fake_st7796_fb[ST7796_HEIGHT][ST7796_WIDTH];
 static const char *out_dir = ".";
 static int failures;
 
+static void preview_receive_keys(const char **back, const char **ok, bool *steps)
+{
+    *back = "BACK";
+    *ok = "TEXT";
+    *steps = true;
+}
+
 static void save(const char *name)
 {
     char path[512];
@@ -287,6 +294,15 @@ int main(int argc, char **argv)
     oled_draw_string(7, 0, "X:BACK TURN:more   OK");
     oled_flush();
     save("21-temp-seed");
+
+    /* Receive's QR on glass: BACK left of the code, the arrows and TEXT
+       right of it (ui_touch_qr_keys()). */
+    oled_st7796_set_qr_keys(preview_receive_keys);
+    oled_clear();
+    oled_draw_qrcode_at("tmZ1abcdefghijklmnopqrstuvwxyz0123", 3, 2);
+    oled_flush();
+    save("23-receive-qr");
+    oled_st7796_set_qr_keys(NULL);
 
     /* The phone-style lists. */
     {

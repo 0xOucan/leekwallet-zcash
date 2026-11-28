@@ -157,9 +157,11 @@ static TouchScreen snapshot(void)
         return (TouchScreen){.glyphs = NULL, .qr_shown = true, .lock_icon = false};
     }
     bool inverted = false;
-    return (TouchScreen){.glyphs = oled_core_glyphs(),
-                         .qr_shown = oled_core_last_qr(&inverted) != NULL,
-                         .lock_icon = BOARD_LOCK_ICON};
+    TouchScreen ts = {.glyphs = oled_core_glyphs(),
+                      .qr_shown = oled_core_last_qr(&inverted) != NULL,
+                      .lock_icon = BOARD_LOCK_ICON};
+    if (ts.qr_shown) ui_touch_qr_keys(&ts.qr.back, &ts.qr.ok, &ts.qr.steps);
+    return ts;
 }
 
 /* ------------------------------------------------------------ PIN pad */
@@ -688,6 +690,7 @@ esp_err_t button_init(void)
     sample_queue = xQueueCreate(SAMPLE_QUEUE_LEN, sizeof(Sample));
     if (!button_queue || !sample_queue) return ESP_ERR_NO_MEM;
     touch_ui_init(&t, ST7796_WIDTH, ST7796_HEIGHT);
+    oled_st7796_set_qr_keys(ui_touch_qr_keys);
     if (!touch_board_probe()) {
         /* Carry on: the protocol still answers, and nothing can be
          * approved without a touch anyway. */

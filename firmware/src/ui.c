@@ -3918,6 +3918,26 @@ static void touch_settings_list(TouchList *l)
     if ((it = touch_add(l, TOUCH_ITEM_NAV, "Wipe Device", SET_WIPE))) it->danger = true;
 }
 
+void ui_touch_qr_keys(const char **back, const char **ok, bool *steps)
+{
+    *back = "BACK";
+    *ok = NULL;
+    *steps = false;
+    switch (current_screen) {
+    case SCREEN_SHOW_ADDRESS:
+        /* OK the address as text, the arrows the other pages: the
+           transparent address is past the unified one. */
+        *ok = "TEXT";
+        *steps = true;
+        break;
+    case SCREEN_QR_OUT:
+        *back = "DONE";
+        break;
+    default:
+        break;
+    }
+}
+
 bool ui_touch_list(TouchList *l)
 {
     if (l == NULL) return false;

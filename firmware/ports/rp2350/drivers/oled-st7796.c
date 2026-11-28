@@ -511,15 +511,50 @@ static void draw_button(const Band *b, const Button *btn, int permille)
 
 /* A step button (touch_ui_stepper()): the knob turned back (up) or on
  * (down), a filled triangle on a plain button's face. */
-static void draw_step(const Band *b, int x0, int x1, bool up)
+static void draw_tri_key(const Band *b, int x0, int y, int w, int h, bool up)
 {
-    const int y = BTN_TOP, w = x1 - x0, h = BTN_BOTTOM - BTN_TOP;
     fill(b, x0, y, w, h, lw.face);
     frame(b, x0, y, w, h, 1, lw.edge);
     const int cx = x0 + w / 2, cy = y + h / 2, half = 12;
     for (int i = 0; i <= half; i++) {
         const int row = up ? cy - half / 2 + i : cy + half / 2 - i;
         fill(b, cx - i, row, 2 * i + 1, 1, wire.fg[OLED_ROLE_ACCENT]);
+    }
+}
+
+static void draw_step(const Band *b, int x0, int x1, bool up)
+{
+    draw_tri_key(b, x0, BTN_TOP, x1 - x0, BTN_BOTTOM - BTN_TOP, up);
+}
+
+/* The buttons beside a full-screen QR (touch_ui_qr_key()): in the light
+ * strips left and right of the code, a third of the height each, so a
+ * thumb finds them without touching the code. */
+static OledQrKeysFn qr_keys_fn;
+
+void oled_st7796_set_qr_keys(OledQrKeysFn fn) { qr_keys_fn = fn; }
+
+#define QR_KEY_PAD 6
+#define QR_KEY_H   72
+
+static void qr_label_key(const Band *b, int x, int w, int cy, const char *label)
+{
+    const int y = cy - QR_KEY_H / 2;
+    fill(b, x, y, w, QR_KEY_H, lw.face);
+    frame(b, x, y, w, QR_KEY_H, 1, lw.edge);
+    text_in(b, x, y, w, QR_KEY_H, label, wire.fg[OLED_ROLE_ACCENT]);
+}
+
+static void draw_qr_keys(const Band *b, const TouchQrKeys *k)
+{
+    const int bar = touch_ui_qr_bar(W, H);
+    const int x = QR_KEY_PAD, w = bar - 2 * QR_KEY_PAD;
+    if (k->back) qr_label_key(b, x, w, H / 2, k->back);
+    const int rx = W - bar + QR_KEY_PAD;
+    if (k->ok) qr_label_key(b, rx, w, H / 2, k->ok);
+    if (k->steps) {
+        draw_tri_key(b, rx, H / 6 - QR_KEY_H / 2, w, QR_KEY_H, true);
+        draw_tri_key(b, rx, H - H / 6 - QR_KEY_H / 2, w, QR_KEY_H, false);
     }
 }
 
@@ -590,6 +625,9 @@ static esp_err_t flush_rows(int y0, int y1)
 
     const bool picture = f.qr != NULL || f.picture != NULL;
     const TouchScreen ts = {.glyphs = f.glyphs, .qr_shown = picture, .lock_icon = BOARD_LOCK_ICON};
+    TouchQrKeys qk = {0};
+    if (f.qr && qr_keys_fn) qr_keys_fn(&qk.back, &qk.ok, &qk.steps);
+    const bool qr_keys = qk.back || qk.ok || qk.steps;
     char left[TOUCH_UI_LABEL_MAX + 1], right[TOUCH_UI_LABEL_MAX + 1];
     const bool footer = touch_ui_footer(&ts, left, right);
     const bool hold_ok = footer && touch_ui_hold_button(&ts);
@@ -629,6 +667,7 @@ static esp_err_t flush_rows(int y0, int y1)
                 draw_step(&b, W / 2 + BTN_GAP / 2, W * 2 / 3 - BTN_GAP / 2, false);
             }
         }
+        if (qr_keys) draw_qr_keys(&b, &qk);
         if (lock) draw_lock(&b, hold_target == TOUCH_HOLD_LOCK ? hold_permille : 0, spark);
         if (lock_hold >= 0) draw_lock_hold(&b, lock_hold);
         draw_scroll(&b, sc);

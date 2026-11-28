@@ -494,12 +494,35 @@ static void test_qr_screen(void)
     menu(3);
     TouchScreen s = screen();
     s.qr_shown = true;
+    s.qr = (TouchQrKeys){"BACK", "OK", false};
     CHECK(!touch_ui_has_footer(&s));
+    CHECK(touch_ui_qr_bar(480, 320) == 80);
     TouchEvents e = tap_at(&t, &s, 40, 160, &now);
     CHECK(e.n == 1 && e.ev[0] == BUTTON_CANCEL);
     e = tap_at(&t, &s, 450, 160, &now);
     CHECK(e.n == 1 && e.ev[0] == BUTTON_ACCEPT);
+    e = tap_at(&t, &s, 450, 20, &now);    /* no steps: the whole strip is OK */
+    CHECK(e.n == 1 && e.ev[0] == BUTTON_ACCEPT);
     e = tap_at(&t, &s, 240, 160, &now);   /* on the code itself */
+    CHECK(e.n == 0);
+    e = tap_at(&t, &s, 100, 160, &now);   /* the code's edge, not the strip */
+    CHECK(e.n == 0);
+
+    /* Receive: arrows above and below TEXT. */
+    s.qr = (TouchQrKeys){"BACK", "TEXT", true};
+    e = tap_at(&t, &s, 440, 40, &now);
+    CHECK(e.n == 1 && e.ev[0] == BUTTON_UP);
+    e = tap_at(&t, &s, 440, 160, &now);
+    CHECK(e.n == 1 && e.ev[0] == BUTTON_ACCEPT);
+    e = tap_at(&t, &s, 440, 300, &now);
+    CHECK(e.n == 1 && e.ev[0] == BUTTON_DOWN);
+
+    /* No label, no button: a stray tap beside the code does nothing. */
+    s.qr = (TouchQrKeys){"DONE", NULL, false};
+    e = tap_at(&t, &s, 450, 160, &now);
+    CHECK(e.n == 0);
+    s.qr = (TouchQrKeys){0};
+    e = tap_at(&t, &s, 40, 160, &now);
     CHECK(e.n == 0);
 }
 

@@ -477,7 +477,8 @@ static TouchScreen snapshot(void)
     /* A widget screen is not a text screen: no rows, no footer, no hold. */
     const TouchScreen s = {.glyphs = is_widget(screen) ? NULL : oled_core_glyphs(),
                            .qr_shown = screen == S_QR || is_widget(screen),
-                           .lock_icon = BOARD_LOCK_ICON};
+                           .lock_icon = BOARD_LOCK_ICON,
+                           .qr = {"BACK", "OK", false}};
     return s;
 }
 

@@ -197,13 +197,31 @@ static void push(TouchEvents *out, button_id_t id)
     if (out && out->n < TOUCH_UI_MAX_EVENTS) out->ev[out->n++] = id;
 }
 
+int touch_ui_qr_bar(int width, int height)
+{
+    const int bar = (width - height) / 2;
+    return bar >= width / 8 ? bar : width / 4;
+}
+
+button_id_t touch_ui_qr_key(const TouchScreen *s, int width, int height, int x, int y)
+{
+    const int bar = touch_ui_qr_bar(width, height);
+    if (x < bar) return s->qr.back ? BUTTON_CANCEL : BUTTON_NONE;
+    if (x < width - bar) return BUTTON_NONE;   /* the code itself */
+    if (s->qr.steps) {
+        if (y < height / 3) return BUTTON_UP;
+        if (y >= height - height / 3) return BUTTON_DOWN;
+    }
+    return s->qr.ok ? BUTTON_ACCEPT : BUTTON_NONE;
+}
+
 static void tap(TouchUi *t, const TouchScreen *s, int x, int y, TouchEvents *out)
 {
     const int w = t->panel.width;
     if (s->qr_shown) {
-        /* The code fills the panel: its outer quarters are Back and OK. */
-        if (x < w / 4) push(out, BUTTON_CANCEL);
-        else if (x >= w - w / 4) push(out, BUTTON_ACCEPT);
+        /* The code fills the panel: the buttons are in the strips beside it. */
+        const button_id_t k = touch_ui_qr_key(s, w, t->panel.height, x, y);
+        if (k != BUTTON_NONE) push(out, k);
         return;
     }
     if (x >= w - TOUCH_UI_LOCK_W && y < TOUCH_UI_LOCK_H && touch_ui_lock_icon(s)) {

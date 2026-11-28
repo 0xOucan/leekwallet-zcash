@@ -79,12 +79,36 @@
 #include "button.h"
 #include "lock-hold.h"
 
+/**
+ * The buttons beside a full-screen QR, in the light strips left and right of
+ * the code (touch_ui_qr_bar() wide): `back` on the left posts CANCEL; on the
+ * right `ok` posts ACCEPT and, with `steps`, a triangle above posts UP and
+ * one below DOWN (the knob turned back and on). A NULL label is no button.
+ */
+typedef struct {
+    const char *back;
+    const char *ok;
+    bool steps;
+} TouchQrKeys;
+
 /** What the translator needs to know about the screen right now. */
 typedef struct {
     const uint8_t *glyphs;   /* oled_core_glyphs(): [8][128], char at column, or 0 */
     bool qr_shown;           /* a QR code fills the panel: rows mean nothing */
     bool lock_icon;          /* LOCK is a padlock icon in the title row, not a footer button */
+    TouchQrKeys qr;          /* with qr_shown: the buttons beside the code */
 } TouchScreen;
+
+/** Width of each strip beside a full-screen QR: the panel's landscape
+ *  margin, (width - height) / 2, or a quarter of the width on a square one. */
+int touch_ui_qr_bar(int width, int height);
+
+/**
+ * The QR button at (x, y): BUTTON_CANCEL, BUTTON_ACCEPT, BUTTON_UP,
+ * BUTTON_DOWN, or BUTTON_NONE on the code itself or where `s->qr` has no
+ * button. The right strip with steps is in thirds: UP, ACCEPT, DOWN.
+ */
+button_id_t touch_ui_qr_key(const TouchScreen *s, int width, int height, int x, int y);
 
 /** What a hold is on. */
 typedef enum {

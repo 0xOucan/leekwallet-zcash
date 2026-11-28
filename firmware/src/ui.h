@@ -444,5 +444,10 @@ void ui_touch_list_tap(int row);
 void ui_touch_list_back(void);
 /** The slider moved to `value` (live), or was let go there (`done`). */
 void ui_touch_list_slider(int value, bool done);
+/**
+ * The buttons beside a full-screen QR (touch-ui.h TouchQrKeys): `back` for
+ * CANCEL, `ok` for ACCEPT (NULL: none), `steps` for UP/DOWN arrows.
+ */
+void ui_touch_qr_keys(const char **back, const char **ok, bool *steps);
 
 #endif /* UI_H */
