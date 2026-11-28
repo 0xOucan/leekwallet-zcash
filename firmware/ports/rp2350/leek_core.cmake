@@ -126,7 +126,7 @@ set(LEEK_CORE_SRC
     ${S}/mnemonic-entry.c ${S}/text-entry.c ${S}/slip39-backup.c ${S}/sd-seed.c ${S}/zkv.c
     # Zcash: account, signing, metadata (C backend on the worker task)
     ${S}/zcash-account.c ${S}/zcash-addrcheck.c ${S}/zcash-fp.c ${S}/zcash-meta.c
-    ${S}/zcash-sign.c ${S}/zcash-storage.c ${S}/zcash-worker.c
+    ${S}/zcash-sign.c ${S}/zsig-encode.c ${S}/zcash-storage.c ${S}/zcash-worker.c
     # Air-gap formats: UR, fountain codes, QR encoding and the return path
     ${S}/ur.c ${S}/ur-decoder.c ${S}/ur-encoder.c ${S}/ur-fountain.c ${S}/qr-out.c ${S}/qrcode.c
     # Pure logic shared with the board kits (no GPIO, no board.h)

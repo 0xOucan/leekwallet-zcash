@@ -14,7 +14,7 @@
 #include "board.h"
 #include "memzero.h"
 #include "ur-decoder.h"
-#if LEEK_HAS_ZCASH && LEEK_HAS_SDCARD
+#if LEEK_HAS_ZCASH
 #define AIRGAP_SIGNS 1
 #include "sd-sign.h"
 #include "sha2.h"

@@ -5951,6 +5951,7 @@ static void scan_handle(const char *ur, size_t len)
                          : ZSIGN_E_LOCKED;
             button_drain();
             if (rc != 0 || !summary) {
+                ESP_LOGW(TAG, "scanned PCZT refused: %d (%s)", rc, zcash_sign_strerror(rc));
                 snprintf(scan_status, sizeof scan_status, "%.21s", zcash_sign_strerror(rc));
 #if SCAN_STOP_FOR_CHECK
                 /* Still on the Scan screen: the camera again, for a retry. */

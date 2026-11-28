@@ -243,7 +243,7 @@ splash-frames: $(BUILD)/test_splash
 
 # SD airgap signing: a PCZT on a directory "card", both real backends.
 $(BUILD)/test_sd_sign: CFLAGS += -DAES_VAR
-$(BUILD)/test_sd_sign: test_sd_sign.c ../src/sd-sign.c ../src/sdcard.c ../src/zcash-sign.c \
+$(BUILD)/test_sd_sign: test_sd_sign.c ../src/sd-sign.c ../src/zsig-encode.c ../src/sdcard.c ../src/zcash-sign.c \
                        ../src/zcash-worker.c ../../vectors/pczt_vectors.h esp_stubs.c host_stubs.c \
                        $(ZSIGN)/platform/zsign_platform_host.c $(VAULT_SRC) $(VAULT_CRYPTO) \
                        $(ZSIGN)/target/release/libzsign_rust.a $(BUILD)/libzsign_c.a | $(BUILD)
@@ -523,7 +523,7 @@ UI_SRC := esp_stubs.c host_stubs.c fake_wallet.c \
                   ../src/zcash-addrcheck.c \
                   ../src/zcash-meta.c fake_zcash.c \
                   ../src/pin.c ../src/mnemonic-entry.c $(CRYPTO)/blake2b.c \
-                  ../src/sd-seed.c ../src/sdcard.c ../src/zkv.c ../src/sd-sign.c \
+                  ../src/sd-seed.c ../src/sdcard.c ../src/zkv.c ../src/sd-sign.c ../src/zsig-encode.c \
                   ../src/zcash-sign.c ../src/zcash-worker.c $(ZSIGN)/platform/zsign_platform_host.c \
                   $(CRYPTO)/aes/aesgcm.c $(CRYPTO)/aes/aescrypt.c $(CRYPTO)/aes/aeskey.c \
                   $(CRYPTO)/aes/aestab.c $(CRYPTO)/aes/gf128mul.c \
@@ -611,7 +611,7 @@ $(BUILD)/test_vault_migrate: test_vault_migrate.c esp_stubs.c host_stubs.c \
 PROTOCOL_SRC := test_protocol.c esp_stubs.c host_stubs.c fake_usb.c fake_wallet.c fake_zcash.c \
                 ../src/zcash-sign.c ../src/zcash-worker.c $(ZSIGN)/platform/zsign_platform_host.c \
                 ../src/zcash-meta.c ../src/zcash-fp.c ../src/zcash-storage.c $(CRYPTO)/blake2b.c \
-                ../src/sd-sign.c ../src/sdcard.c \
+                ../src/sd-sign.c ../src/zsig-encode.c ../src/sdcard.c \
                 ../src/protocol.c ../src/cbor.c ../src/session.c ../src/pin.c \
                 ../src/ble-chunk.c ../src/ble.c ../src/ble-name.c ../src/transport.c ../src/entropy.c \
                 ../src/airgap.c ../src/ur-decoder.c ../src/ur-encoder.c ../src/ur.c \
