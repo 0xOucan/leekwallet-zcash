@@ -43,6 +43,8 @@ static const char *TAG = "touch";
 #define BUTTON_QUEUE_LEN 32
 #define SAMPLE_QUEUE_LEN 64
 #define POLL_MS          10
+/* The Back key is read every this many polls (an I2C read on the S3). */
+#define BACK_KEY_EVERY   3
 #define TOUCH_TASK_STACK 2048
 
 typedef struct {
@@ -105,6 +107,16 @@ static volatile bool list_animating;
 /* The padlock was touched on a list and the lock screen took over: Cancel
  * reads as held until the finger lifts (button_is_pressed()). */
 static volatile bool list_lock_finger;
+
+/* A physical Back key, where the board has one (touch_board_back_key()):
+ * held now, and a press the UI task has not acted on yet. */
+static volatile bool back_key_down;
+static volatile bool back_key_pressed;
+
+/* The board's Back key: true while it is held. No key by default; a board
+ * that has one (the ESP32-S3 touch board's PWR, read through its IO
+ * expander) defines this. Called from the touch task only. */
+__attribute__((weak)) bool touch_board_back_key(void) { return false; }
 
 /* ----------------------------------------------- UI task state, only */
 
@@ -469,9 +481,26 @@ static void spark_service(void)
     if (step < 0) spark_active = false;
 }
 
+/* The Back key, on the UI task: a list goes back as its "<" would (the
+ * main menu, which has none, opens the lock screen, which locks while the
+ * key is held, as the padlock does); anything else gets Cancel. */
+static void back_key_service(void)
+{
+    if (!back_key_pressed) return;
+    back_key_pressed = false;
+    ESP_LOGI(TAG, "back key");
+    if (mode == MODE_LIST && !tl.root) {
+        ui_touch_list_back();
+        ui_invalidate();
+    } else {
+        post(BUTTON_CANCEL);
+    }
+}
+
 void touch_board_service(void)
 {
     poke_pending = false;
+    back_key_service();
     Sample s;
     while (xQueueReceive(sample_queue, &s, 0) == pdTRUE) {
         if (!s.down) list_lock_finger = false;
@@ -641,9 +670,23 @@ static void touch_task(void *arg)
 {
     (void)arg;
     bool delivered_down = false;   /* the last sample the UI got was "down" */
+    int key_poll = 0;
     TickType_t wake = xTaskGetTickCount();
     for (;;) {
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(POLL_MS));
+        if (++key_poll >= BACK_KEY_EVERY) {
+            key_poll = 0;
+            const bool k = touch_board_back_key();
+            if (k && !back_key_down) {
+                back_key_pressed = true;
+                if (!poke_pending) {
+                    poke_pending = true;
+                    const button_event_t e = {.id = BUTTON_NONE, .timestamp = esp_timer_get_time()};
+                    if (xQueueSend(button_queue, &e, 0) != pdTRUE) poke_pending = false;
+                }
+            }
+            back_key_down = k;
+        }
         int x = 0, y = 0;
         const bool down = touch_read(&x, &y);
         if (!down && !delivered_down) {
@@ -731,7 +774,8 @@ bool button_is_pressed(button_id_t id)
 {
     /* Only Cancel can be "held": the padlock under the finger, on a text
      * screen's title row or on a list's header. */
-    return id == BUTTON_CANCEL && (touch_ui_cancel_held(&t) || list_lock_finger);
+    return id == BUTTON_CANCEL &&
+           (touch_ui_cancel_held(&t) || list_lock_finger || back_key_down);
 }
 
 static bool knob_reversed;

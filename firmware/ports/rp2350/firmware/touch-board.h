@@ -32,6 +32,12 @@ void touch_board_service(void);
 bool touch_board_probe(void);
 /** A finger on the glass right now (boot screen only: before button_init). */
 bool touch_board_touched(void);
+
+/** The board's physical Back key, held now. Weak (none) unless the board
+ *  defines it; read every few touch polls from the touch task. A press is
+ *  Back on a list and Cancel elsewhere, and holding it on the main menu
+ *  locks, as holding the padlock does. */
+bool touch_board_back_key(void);
 void touch_board_flush(bool overlay);
 
 #endif
