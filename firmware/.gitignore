@@ -90,3 +90,5 @@ __pycache__/
 
 # The ESP32-P4 board builds with idf.py (ports/esp32p4t/README.md)
 build-p4/
+# ESP-IDF component manager downloads (the P4 build: esp_video)
+managed_components/

@@ -19,7 +19,7 @@ CH343P: the USB-C port marked **UART**.
 | ST7796 panel, FT6336 touch | bench: picture right way up, PIN set by touch |
 | Boot, 32 MB PSRAM, PIN vault | bench: boots on rev v3.2, vault v3 created |
 | Host link over the CH343P | protocol listening on UART0; the host apps do not list 1a86:55d3 yet |
-| Camera (OV5647, MIPI-CSI) | not yet: `esp_video`, then the scan path |
+| Camera (OV5647, MIPI-CSI) | bench: QR scan, testnet tx signed. `esp_video` 2.6 (`components/README.md`), RAW10 1280x960 -> 320x240 gray, ~12 fps |
 | microSD | not yet: needs the on-chip LDO channel 4 for its pull-ups |
 | Wi-Fi / BLE | not yet: the C6, over `esp_hosted` |
 

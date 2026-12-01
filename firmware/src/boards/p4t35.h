@@ -13,8 +13,9 @@
  * The host link is UART0 through the board's CH343P (LEEK_PROTOCOL_UART),
  * the USB-C port marked UART.
  *
- * Not yet: the camera (esp_video over MIPI-CSI), microSD (needs the P4's
- * on-chip LDO for its pull-ups), BLE (it is the C6's, over esp_hosted).
+ * The camera is the OV5647 through esp_video (camera-p4.c), not
+ * esp32-camera. Not yet: microSD (needs the P4's on-chip LDO for its
+ * pull-ups), BLE (it is the C6's, over esp_hosted).
  *
  * First pass (no LEEK_BOARD_PINS): the name, the usual kit, what fits. Second
  * pass: the pins.
@@ -54,7 +55,8 @@
 
 #define PIN_PIXELS              GPIO_NUM_NC
 #define PIXEL_COUNT             0
-#define LEEK_HAS_CAMERA         0   /* OV5647 over MIPI-CSI: a later step */
+#define LEEK_HAS_CAMERA         1   /* OV5647, MIPI-CSI: ports/esp32p4t/drivers/camera-p4.c */
+#define BOARD_CAM_ORIENTATION   0
 #define LEEK_HAS_ZCASH          1
 #define LEEK_HAS_SDCARD         0
 /* Lock from the screen, as on the other touch boards: a padlock in the title row. */
