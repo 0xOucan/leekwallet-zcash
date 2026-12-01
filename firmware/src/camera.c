@@ -1023,7 +1023,9 @@ bool camera_start(void)
     /* The Scan screen opens at the zoom last chosen (2x after power-up). A
        sensor that refuses the window stays at the full field. */
     zoom_level = 0;
-    if (zoom_wanted > 0 && zoom_wanted < CAMERA_ZOOM_COUNT && apply_zoom(zoom_wanted)) {
+    const bool own_window = sensor != NULL && sensor->id.PID == GC2145_PID;   /* level 0 too */
+    if ((zoom_wanted > 0 || own_window) && zoom_wanted < CAMERA_ZOOM_COUNT &&
+        apply_zoom(zoom_wanted)) {
         zoom_level = zoom_wanted;
     }
 
@@ -1484,6 +1486,11 @@ void camera_set_orientation(uint8_t mode)
     if (sensor->set_vflip != NULL) {
         sensor->set_vflip(sensor, (orientation & 2) ? 1 : 0);
     }
+    if (sensor->id.PID == GC2145_PID && sensor->get_reg != NULL) {
+        /* What the chip holds: MIRROR showed no change on the bench. */
+        ESP_LOGI(TAG, "GC2145 0x17 (mirror bit 0, flip bit 1) now 0x%02x",
+                 sensor->get_reg(sensor, 0x17, 0xFF));
+    }
 }
 
 uint8_t camera_orientation(void) { return orientation; }
@@ -1538,9 +1545,49 @@ uint16_t camera_frame_width(void) { return FRAME_W; }
  * (set_image_options()), so the orientation survives. A frame or two around
  * the switch may be mixed; quirc simply misses them.
  */
+/*
+ * The GC2145 (the AI Camera's sensor) has no set_res_raw(). Its driver sets
+ * QVGA as a window it subsamples (gc2145.c, set_framesize()): the same two
+ * steps here, with the window a third, two thirds or all of 960x720 so the
+ * levels are 1x, 2x and 3x of one field. The subsample register values are
+ * the driver's own table rows for 1/3, 2/3 and 1/1.
+ */
+static bool gc2145_zoom(sensor_t *sensor, uint8_t level)
+{
+    static const struct { uint16_t w, h; uint8_t r99, r9c, ra0; } Z[CAMERA_ZOOM_COUNT] = {
+        {960, 720, 0x33, 0x00, 0x00},   /* 1/3 */
+        {480, 360, 0x33, 0x02, 0x02},   /* 2/3 */
+        {320, 240, 0x11, 0x00, 0x00},   /* 1/1 */
+    };
+    const uint8_t l = level < CAMERA_ZOOM_COUNT ? level : 0;
+    const uint16_t row = (1200 - Z[l].h) / 2, col = (1600 - Z[l].w) / 2;
+    const uint8_t regs[][2] = {
+        {0xfe, 0x00},
+        {0x90, 0x01},                                     /* crop on */
+        {0x09, row >> 8}, {0x0a, row & 0xff},
+        {0x0b, col >> 8}, {0x0c, col & 0xff},
+        {0x0d, (Z[l].h + 8) >> 8}, {0x0e, (Z[l].h + 8) & 0xff},
+        {0x0f, (Z[l].w + 16) >> 8}, {0x10, (Z[l].w + 16) & 0xff},
+        {0x99, Z[l].r99}, {0x9b, 0}, {0x9c, Z[l].r9c}, {0x9d, 0}, {0x9e, 0},
+        {0x9f, 0}, {0xa0, Z[l].ra0}, {0xa1, 0}, {0xa2, 0},
+        {0x95, 0}, {0x96, 240}, {0x97, 320 >> 8}, {0x98, 320 & 0xff},
+    };
+    int err = 0;
+    for (size_t i = 0; i < sizeof regs / sizeof regs[0]; i++) {
+        err |= sensor->set_reg(sensor, regs[i][0], 0xFF, regs[i][1]);
+    }
+    ESP_LOGI(TAG, "zoom %s (GC2145): window %ux%u -> %s", camera_tune_zoom(l)->label, Z[l].w,
+             Z[l].h, err ? "FAILED" : "ok");
+    return err == 0;
+}
+
 static bool apply_zoom(uint8_t level)
 {
     sensor_t *sensor = esp_camera_sensor_get();
+    if (sensor != NULL && sensor->id.PID == GC2145_PID && sensor->set_reg != NULL &&
+        FRAME_W == 320) {
+        return gc2145_zoom(sensor, level);
+    }
     if (sensor == NULL || sensor->set_res_raw == NULL || FRAME_W != 320) {
         return level == 0;
     }
