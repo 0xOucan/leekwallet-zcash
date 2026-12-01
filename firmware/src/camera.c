@@ -46,6 +46,7 @@ bool camera_preview_true_exposure(void) { return preview_true; }
 #include <string.h>
 
 #include "esp_camera.h"
+#include "esp_cache.h"
 #include "esp_camera_af.h"
 
 #ifdef CONFIG_CAMERA_AF_SUPPORT
@@ -1197,11 +1198,6 @@ static bool process_frame(char *out, size_t out_size, size_t *out_len)
 
     bool got = false;
 
-    /* The GC2145 sends YUV422 for a grayscale frame (see camera_start()).
-       In PSRAM DMA mode cam_hal never runs its YUV-to-gray copy, so the
-       frame holds Y-U-Y-V at twice the size: keep the Y bytes, in place
-       (each read is at or ahead of its write). Internal RAM is too short
-       on this board for the non-PSRAM mode's 30 KB DMA buffer. */
     if (fb->format == PIXFORMAT_GRAYSCALE && fb->width == FRAME_W && fb->height == FRAME_H &&
         fb->len == (size_t)FRAME_W * FRAME_H * 2) {
         uint8_t *px = fb->buf;
@@ -1215,6 +1211,10 @@ static bool process_frame(char *out, size_t out_size, size_t *out_len)
         fb->width == FRAME_W && fb->height == FRAME_H) {
         if (soft_orientation && orientation != 0) {
             orient_in_place(fb->buf, FRAME_W, FRAME_H, orientation);
+            /* Back to PSRAM now: the buffer is DMA's again once returned,
+               and a dirty line evicted then would tear the next frame. */
+            esp_cache_msync(fb->buf, (size_t)FRAME_W * FRAME_H,
+                            ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
         }
 
         if (streaming) {

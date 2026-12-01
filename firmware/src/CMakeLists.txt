@@ -50,7 +50,7 @@ endif()
 # Naming these unconditionally would fail the build on every other environment,
 # since a REQUIRES entry that resolves to nothing is an error, not a no-op.
 if(LEEK_CAMERA_DRIVER)
-    list(APPEND app_requires esp32-camera quirc)
+    list(APPEND app_requires esp32-camera quirc esp_mm)
 endif()
 
 # The touch boards' UI on ESP-IDF (the ESP32-S3-Touch-LCD-3.5C): the panel
