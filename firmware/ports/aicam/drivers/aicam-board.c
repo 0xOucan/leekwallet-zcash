@@ -7,11 +7,11 @@
 #include "driver/gpio.h"
 #include "touch-board.h"
 
-/* src/camera.c's starting orientation, 2 (vflip): what codes decode at on
-   the other OV5640 boards. Elecrow's firmware sets neither flip, but only
-   for a picture that looks right, which a mirrored one also does. To be
-   checked on the bench with the Scan screen's MIRROR. */
-uint8_t touch_board_camera_orientation(void) { return 2; }
+/* The GC2145 as it comes, neither mirrored nor flipped, as Elecrow's own
+   firmware shows it. On this board camera.c turns the frames in software
+   (the sensor ignores its flip bits), and until then the bench had been
+   looking at exactly this picture whatever the setting. */
+uint8_t touch_board_camera_orientation(void) { return 0; }
 
 /* BOOT (GPIO0, low = pressed, an external pull-up) is Back. Read as an
    input only: it is the ROM's download strap at reset, never driven. */

@@ -450,7 +450,33 @@ static uint32_t stat_located;
  * on this sensor it showed a mirror image; the driver's bits do not map onto
  * the optics the way the names suggest. Change it only against the bench.
  */
-static uint8_t orientation = 2;
+#ifndef BOARD_CAM_ORIENTATION
+#  define BOARD_CAM_ORIENTATION 2
+#endif
+static uint8_t orientation = BOARD_CAM_ORIENTATION;
+
+/* The GC2145 (the AI Camera) takes its mirror and flip bits (register 0x17)
+   on the bench without any effect: the register still read 0x14 after
+   every change. There the orientation is applied to each frame in place
+   instead, before the preview, the decoder or the stream see it. */
+static bool soft_orientation;
+
+static void orient_in_place(uint8_t *px, int w, int h, uint8_t mode)
+{
+    if (mode & 1) {   /* mirror: reverse every row */
+        for (int y = 0; y < h; y++) {
+            uint8_t *a = px + (size_t)y * w, *b = a + w - 1;
+            while (a < b) { const uint8_t t = *a; *a++ = *b; *b-- = t; }
+        }
+    }
+    if (mode & 2) {   /* flip: swap rows top to bottom */
+        uint8_t row[FRAME_W];
+        for (int y = 0; y < h / 2 && w <= FRAME_W; y++) {
+            uint8_t *a = px + (size_t)y * w, *b = px + (size_t)(h - 1 - y) * w;
+            memcpy(row, a, w); memcpy(a, b, w); memcpy(b, row, w);
+        }
+    }
+}
 
 /* -4 by default, stepped from the scan screen. -5 read fastest against a
    phone at half brightness, but at -5 the view went black within seconds
@@ -888,8 +914,9 @@ bool camera_start(void)
      * one on is a mirror. If the module is physically mounted upside down the
      * picture will be too, and that costs nothing.
      */
-    camera_set_orientation(orientation);
     sensor_t *sensor = esp_camera_sensor_get();
+    soft_orientation = sensor != NULL && sensor->id.PID == GC2145_PID;
+    camera_set_orientation(orientation);
     /*
      * The GC2145 (the AI Camera's sensor, though sold as an OV5640 board):
      * its driver refuses GRAYSCALE and leaves the sensor in RGB565, so the
@@ -1172,6 +1199,9 @@ static bool process_frame(char *out, size_t out_size, size_t *out_len)
 
     if (fb->format == PIXFORMAT_GRAYSCALE &&
         fb->width == FRAME_W && fb->height == FRAME_H) {
+        if (soft_orientation && orientation != 0) {
+            orient_in_place(fb->buf, FRAME_W, FRAME_H, orientation);
+        }
 
         if (streaming) {
             static int64_t last_stream_us;
@@ -1477,7 +1507,7 @@ void camera_set_orientation(uint8_t mode)
 {
     orientation = (uint8_t)(mode & 0x03);
     sensor_t *sensor = esp_camera_sensor_get();
-    if (sensor == NULL) {
+    if (sensor == NULL || soft_orientation) {
         return;
     }
     if (sensor->set_hmirror != NULL) {
@@ -1485,11 +1515,6 @@ void camera_set_orientation(uint8_t mode)
     }
     if (sensor->set_vflip != NULL) {
         sensor->set_vflip(sensor, (orientation & 2) ? 1 : 0);
-    }
-    if (sensor->id.PID == GC2145_PID && sensor->get_reg != NULL) {
-        /* What the chip holds: MIRROR showed no change on the bench. */
-        ESP_LOGI(TAG, "GC2145 0x17 (mirror bit 0, flip bit 1) now 0x%02x",
-                 sensor->get_reg(sensor, 0x17, 0xFF));
     }
 }
 

@@ -70,6 +70,8 @@
 #define PIN_CAM_VSYNC           AICAM_CAM_VSYNC
 #define PIN_CAM_HREF            AICAM_CAM_HREF
 #define PIN_CAM_PCLK            AICAM_CAM_PCLK
+/* The picture as the sensor gives it (touch_board_camera_orientation()). */
+#define BOARD_CAM_ORIENTATION   0
 #define BOARD_CAM_XCLK_HZ       10000000
 
 #define PIN_PIXELS              GPIO_NUM_NC

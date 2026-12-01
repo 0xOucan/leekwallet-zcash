@@ -20,3 +20,10 @@ CONFIG_SCCB_HARDWARE_I2C_DRIVER_LEGACY=n
 CONFIG_SCCB_HARDWARE_I2C_DRIVER_NEW=y
 CONFIG_SCCB_HARDWARE_I2C_PORT0=n
 CONFIG_SCCB_HARDWARE_I2C_PORT1=y
+
+# The GC2145 cannot send Y8: camera.c asks it for YUV422 and cam_hal keeps
+# every other byte (ll_cam_memcpy). PSRAM DMA mode skips that copy and puts
+# the raw Y-U-Y-V bytes into a frame labelled grayscale: half the picture,
+# striped with chroma, and nothing decodes. Off here, unlike sdkconfig.s3cam
+# (the OV5640 sends Y8, so its frames need no conversion).
+# CONFIG_CAMERA_PSRAM_DMA is not set
