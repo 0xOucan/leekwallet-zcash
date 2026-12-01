@@ -30,11 +30,14 @@
 /* The keys: BOOT (low = pressed) and RESET on EN. */
 #define AICAM_KEY_BOOT       0
 
-/* AW9523B port 1. P1 is push-pull. */
+/* AW9523B port 1 (P1 is push-pull). From Elecrow's driver: P1_0 power, P1_1
+   fill light, P1_3 backlight, P1_4 the amp's MUTE (high = muted). P1_5
+   unknown, kept high as found. Port 0: the RGB LED on P0_4..6, the rest
+   unknown; all inputs, as Elecrow leaves them. */
 #define AICAM_P1_PWR_EN      (1u << 0)   /* switched 3V3: LCD, SD, camera, mic, amp */
 #define AICAM_P1_FILL        (1u << 1)   /* the white fill light, high = on */
 #define AICAM_P1_BL          (1u << 3)   /* backlight, in LED (current sink) mode */
-#define AICAM_P1_TP_RST      (1u << 4)   /* touch reset, high = run */
+#define AICAM_P1_TP_RST      (1u << 4)   /* the amp MUTE in Elecrow's code; high */
 #define AICAM_P1_AMP_OFF     (1u << 5)   /* NS4168 power, LOW = on */
 
 /* Camera: OV5640, 8-bit DVP, SCCB on its own pins (I2C1). No PWDN or RESET

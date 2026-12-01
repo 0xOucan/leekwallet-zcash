@@ -63,7 +63,10 @@ void aicam_i2c_unlock(void)
 
 /* AW9523B registers. */
 #define AW_OUT1      0x03
+#define AW_CFG0      0x04   /* 1 = input; both ports power up as OUTPUTS */
 #define AW_CFG1      0x05   /* 1 = input */
+#define AW_INTEN0    0x06   /* 1 = interrupt off */
+#define AW_INTEN1    0x07
 #define AW_ID        0x10   /* reads 0x23 */
 #define AW_LEDMODE1  0x13   /* 0 = LED (current sink) mode */
 #define AW_DIM_P1_3  0x23   /* P1_3's LED current, 0..255 */
@@ -99,12 +102,21 @@ bool aicam_power_up(void)
     /* Was the switched rail already on (a warm reset: the AW9523 is on the
        always-on supply and keeps its state), or is this a cold start? */
     const int out_before = aw_read(AW_OUT1), cfg_before = aw_read(AW_CFG1);
+    const int cfg0_before = aw_read(AW_CFG0);
+    ESP_LOGI(TAG, "AW9523 before: CFG0 0x%02x OUT1 0x%02x CFG1 0x%02x", cfg0_before, out_before,
+             cfg_before);
     const bool rail_was_on = out_before >= 0 && cfg_before >= 0 &&
                              (out_before & AICAM_P1_PWR_EN) && !(cfg_before & AICAM_P1_PWR_EN);
     /* The latch first, then the directions: rail on, touch running, amp
        muted, fill light off. Every other port-1 pin stays an input. */
     const uint8_t outs = AICAM_P1_PWR_EN | AICAM_P1_FILL | AICAM_P1_TP_RST | AICAM_P1_AMP_OFF;
-    bool ok = aw_write(AW_OUT1, AICAM_P1_PWR_EN | AICAM_P1_TP_RST | AICAM_P1_AMP_OFF);
+    /* Port 0 all inputs first, as Elecrow's firmware (Adafruit's begin())
+       leaves it. The chip powers up with every pin an output, and one of
+       port 0's holds the panel dark: the first wallet boot only worked
+       because Elecrow's setting survived in the chip until the first
+       unplug (2026-12-01). No interrupts. */
+    bool ok = aw_write(AW_CFG0, 0xFF) && aw_write(AW_INTEN0, 0xFF) && aw_write(AW_INTEN1, 0xFF);
+    ok = ok && aw_write(AW_OUT1, AICAM_P1_PWR_EN | AICAM_P1_TP_RST | AICAM_P1_AMP_OFF);
     ok = ok && aw_write(AW_CFG1, (uint8_t)(~outs & ~AICAM_P1_BL));
     /* The backlight pin in LED mode, dark until the first frame is drawn. */
     ok = ok && aw_write(AW_LEDMODE1, (uint8_t)~AICAM_P1_BL);
