@@ -53,11 +53,26 @@ LOOK_CFLAGS := -O1 -g -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Wno-unused-param
                -I../touchdemo/shim -I../drivers -I../../touch -I../../touch/look -I$(FW)/src -I$(TZ)
 LOOK_SRC := look_preview.c fake_st7796.c ../../touch/oled-st7796.c ../../touch/look/look.c ../../touch/look/look-art.c \
             $(FW)/src/oled-core.c $(FW)/src/font5x7.c $(FW)/src/qrcode.c $(FW)/src/panel-color.c \
-            $(FW)/src/touch-ui.c $(FW)/src/fonts/spleen16x32.c $(FW)/src/pin-pad.c \
+            $(FW)/src/touch-ui.c $(FW)/src/fonts/spleen16x32.c $(FW)/src/fonts/spleen12x24.c $(FW)/src/pin-pad.c \
             $(FW)/src/seed-keys.c $(FW)/src/seed-flow.c $(FW)/src/scan-keys.c $(FW)/src/touch-list.c $(TZ)/sha2.c $(TZ)/memzero.c $(TZ)/bip39_english.c
 
 $(BUILD)/look_preview: $(LOOK_SRC) ../../touch/look/look.h ../../touch/look/look-art.h ../../touch/oled-st7796.h | $(BUILD)
 	$(CC) $(LOOK_CFLAGS) -o $@ $(filter %.c,$^)
+
+# The same screens on a narrow portrait panel (touch-panel.h): the AI
+# Camera's 240x284.
+#   make -C firmware/ports/rp2350/host-test preview-small OUT=/tmp/look-small
+SMALL_FLAGS := -DLEEK_PANEL_W=240 -DLEEK_PANEL_H=284
+
+$(BUILD)/look_preview_small: $(LOOK_SRC) ../../touch/look/look.h ../../touch/look/look-art.h ../../touch/oled-st7796.h | $(BUILD)
+	$(CC) $(LOOK_CFLAGS) $(SMALL_FLAGS) -o $@ $(filter %.c,$^)
+
+preview-small: $(BUILD)/look_preview_small
+	mkdir -p $(OUT)
+	./$(BUILD)/look_preview_small $(OUT) || true
+	-python3 -I -c 'import sys, pathlib; from PIL import Image; \
+	  [Image.open(p).save(p.with_suffix(".png")) for p in sorted(pathlib.Path(sys.argv[1]).glob("*.ppm"))]' $(OUT) \
+	  && rm -f $(OUT)/*.ppm
 
 preview: $(BUILD)/look_preview
 	mkdir -p $(OUT)
@@ -69,4 +84,4 @@ preview: $(BUILD)/look_preview
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all test clean preview
+.PHONY: all test clean preview preview-small

@@ -22,8 +22,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define SCAN_KEYS_W        480
-#define SCAN_KEYS_H        320
+#include "touch-panel.h"
+
+#define SCAN_KEYS_W        TOUCH_PANEL_W
+#define SCAN_KEYS_H        TOUCH_PANEL_H
 
 /* The viewfinder: VIEWFINDER_GRAY_W x _H (200 x 150) shown at 3/2. */
 #define SCAN_VIEW_SRC_W    200

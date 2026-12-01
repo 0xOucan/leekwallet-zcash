@@ -15,8 +15,12 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define ST7796_WIDTH   480
-#define ST7796_HEIGHT  320
+#include "touch-panel.h"
+
+/* The panel as the UI draws it (touch-panel.h): 480x320 unless the board
+   says otherwise. The driver behind this header need not be an ST7796. */
+#define ST7796_WIDTH   TOUCH_PANEL_W
+#define ST7796_HEIGHT  TOUCH_PANEL_H
 
 /* Landscape: MV swaps the axes, BGR as the probe found the colours right.
    0x28 or, turned the other way up, 0xE8 (MY | MX | MV | BGR). */

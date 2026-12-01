@@ -79,10 +79,10 @@ bool seed_keys_key_rect(int key, SeedKeysRect *r)
             int x;
             if (row < 2) {
                 const int width = n * SEED_KEYS_KEY_W + (n - 1) * SEED_KEYS_KEY_GAP;
-                x = (480 - width) / 2 + col * (SEED_KEYS_KEY_W + SEED_KEYS_KEY_GAP);
+                x = (TOUCH_PANEL_W - width) / 2 + col * (SEED_KEYS_KEY_W + SEED_KEYS_KEY_GAP);
             } else {
                 const int width = 2 * SEED_KEYS_WIDE_W + n * SEED_KEYS_KEY_W + (n + 1) * SEED_KEYS_KEY_GAP;
-                x = (480 - width) / 2 + SEED_KEYS_WIDE_W + SEED_KEYS_KEY_GAP +
+                x = (TOUCH_PANEL_W - width) / 2 + SEED_KEYS_WIDE_W + SEED_KEYS_KEY_GAP +
                     col * (SEED_KEYS_KEY_W + SEED_KEYS_KEY_GAP);
             }
             *r = (SeedKeysRect){x, y, SEED_KEYS_KEY_W, SEED_KEYS_KEY_H};

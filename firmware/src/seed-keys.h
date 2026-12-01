@@ -47,6 +47,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "touch-panel.h"
+
 #define SEED_KEYS_WORD_MAX  8          /* the longest BIP-39 word */
 #define SEED_KEYS_SUGG_MAX  4
 

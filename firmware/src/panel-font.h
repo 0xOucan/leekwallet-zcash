@@ -34,5 +34,7 @@ static inline const unsigned char *panel_font_row(const PanelFont *f, unsigned c
 
 /** Spleen 16x32 (BSD-2-Clause), for the 480x320 panel. */
 extern const PanelFont panel_font_spleen16x32;
+/** Spleen 12x24, for the narrow portrait panels (touch-panel.h). */
+extern const PanelFont panel_font_spleen12x24;
 
 #endif

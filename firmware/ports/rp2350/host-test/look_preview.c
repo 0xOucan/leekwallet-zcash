@@ -227,6 +227,7 @@ int main(int argc, char **argv)
     oled_st7796_draw_seed_flow(&seed, -1, 0, ST7796_HEIGHT);
     save("12-seed-count");
 
+#if !TOUCH_PANEL_SMALL   /* the Scan screen has no portrait layout yet */
     /* The Scan screen: a made-up picture (a gradient with a code-like
        block), the two lines ui.c puts on rows 7 and 6, the buttons. */
     static uint8_t gray[SCAN_VIEW_SRC_W * SCAN_VIEW_SRC_H];
@@ -279,6 +280,7 @@ int main(int argc, char **argv)
         oled_st7796_draw_scan(&rv);   /* back to upright for what follows */
     }
 
+#endif
     /* Turned screens on glass: the step arrows between the footer's keys. */
     oled_clear();
     oled_draw_string(0, 0, "Review 2/4");

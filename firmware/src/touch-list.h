@@ -31,13 +31,15 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "touch-panel.h"
+
 #define TOUCH_LIST_MAX        24
 #define TOUCH_LIST_LABEL      22
 #define TOUCH_LIST_VALUE      14
 
 /* Geometry, panel pixels (480 x 320). */
-#define TOUCH_LIST_W          480
-#define TOUCH_LIST_H          320
+#define TOUCH_LIST_W          TOUCH_PANEL_W
+#define TOUCH_LIST_H          TOUCH_PANEL_H
 #define TOUCH_LIST_HEADER_H   52
 #define TOUCH_LIST_ROW_H      64
 #define TOUCH_LIST_SECTION_H  34

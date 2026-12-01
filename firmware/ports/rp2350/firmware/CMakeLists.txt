@@ -53,7 +53,7 @@ set(LEEK_FW_UI_SRC
     # No SD card: sdcard.c and sd-sign.c are not linked (nothing reaches
     # them with LEEK_HAS_SDCARD 0; sdcard.c needs a filesystem besides).
     ${S}/touch-ui.c ${S}/pin-pad.c ${S}/seed-keys.c ${S}/seed-flow.c ${S}/scan-keys.c ${S}/touch-list.c
-    ${S}/fonts/spleen16x32.c
+    ${S}/fonts/spleen16x32.c ${S}/fonts/spleen12x24.c
     # The panel and touch drivers (shared with the touch demo), and the
     # renderer every touch board shares (ports/touch).
     ${D}/st7796.c ${T}/oled-st7796.c ${D}/touch-ft6336.c

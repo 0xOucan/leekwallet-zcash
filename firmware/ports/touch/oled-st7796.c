@@ -46,6 +46,20 @@ static const char *TAG = "st7796";
 
 #define W ST7796_WIDTH
 #define H ST7796_HEIGHT
+
+/* Two fonts (panel-font.h): TEXT_FONT redraws the knob screens' 21-column
+ * grid (panel-color.c and the rows redrawn here), so it must fit a
+ * column, W * 6 / 128 px; UI_FONT labels the buttons, keys and lists. On
+ * 480x320 both are Spleen 16x32 in 22-px columns. On a narrow portrait
+ * panel a column is 11 px: Spleen 12x24, whose glyphs leave their last
+ * column blank, and the same for the widgets. */
+#if TOUCH_PANEL_SMALL
+#  define TEXT_FONT panel_font_spleen12x24
+#  define UI_FONT   panel_font_spleen12x24
+#else
+#  define TEXT_FONT panel_font_spleen16x32
+#  define UI_FONT   panel_font_spleen16x32
+#endif
 /* Panel rows rendered per SPI write. 20 on the RP2350; the ESP32-S3 touch
    build passes 10, as its internal RAM also holds Bluetooth's buffers. */
 #ifndef OLED_ST7796_BAND_ROWS
@@ -128,11 +142,11 @@ static void disc(const Band *b, int cx, int cy, int r, int ri, uint16_t c)
     }
 }
 
-/* `s` in Spleen 16x32 with its cell's top-left at (x, y), only the pixels
- * inside columns [cx0, cx1). */
-static void text(const Band *b, int x, int y, const char *s, uint16_t c, int cx0, int cx1)
+/* `s` in `font` with its cell's top-left at (x, y), only the pixels inside
+ * columns [cx0, cx1). */
+static void textf(const Band *b, const PanelFont *font, int x, int y, const char *s, uint16_t c,
+                  int cx0, int cx1)
 {
-    const PanelFont *font = &panel_font_spleen16x32;
     const int ya = y < b->y0 ? b->y0 : y;
     const int yb = y + font->h > b->y0 + b->rows ? b->y0 + b->rows : y + font->h;
     if (cx0 < 0) cx0 = 0;
@@ -150,12 +164,18 @@ static void text(const Band *b, int x, int y, const char *s, uint16_t c, int cx0
     }
 }
 
-static int text_w(const char *s) { return (int)strlen(s) * panel_font_spleen16x32.w; }
+/* The same in UI_FONT. */
+static void text(const Band *b, int x, int y, const char *s, uint16_t c, int cx0, int cx1)
+{
+    textf(b, &UI_FONT, x, y, s, c, cx0, cx1);
+}
+
+static int text_w(const char *s) { return (int)strlen(s) * UI_FONT.w; }
 
 /* Centred in a box, clipped to it. */
 static void text_in(const Band *b, int x, int y, int w, int h, const char *s, uint16_t c)
 {
-    text(b, x + (w - text_w(s)) / 2, y + (h - panel_font_spleen16x32.h) / 2, s, c, x, x + w);
+    text(b, x + (w - text_w(s)) / 2, y + (h - UI_FONT.h) / 2, s, c, x, x + w);
 }
 
 /* ------------------------------------------------------- the look's art */
@@ -219,8 +239,17 @@ static void text_glow(const Band *b, int x, int y, const char *s, uint16_t c)
  * nothing here moves.
  */
 #define ROW_PITCH      (H / OLED_PAGES)                /* 40 */
-#define ROW_TEXT_Y     ((ROW_PITCH - 32) / 2)          /* the glyphs' top in a row */
-#define ICON_LIST_X    12
+#define ROW_TEXT_Y     ((ROW_PITCH - TEXT_FONT.h) / 2) /* the glyphs' top in a row */
+/* A list row's icon replaces its "> " marker. On 480 px the marker's two
+   columns (44 px) hold the icon; on a narrow panel they are 22 px, so the
+   icon moves to the edge and the label right by ICON_LIST_DX. */
+#if TOUCH_PANEL_SMALL
+#  define ICON_LIST_X  2
+#  define ICON_LIST_DX 8
+#else
+#  define ICON_LIST_X  12
+#  define ICON_LIST_DX 0
+#endif
 #define TITLE_ICON_GAP 10
 
 typedef struct {
@@ -292,6 +321,7 @@ static void plan_rows(const uint8_t *glyphs, int title_limit, bool back, RowDeco
         }
         deco[p].kind = 1;
         deco[p].first_col = 12;
+        deco[p].dx = ICON_LIST_DX;
         deco[p].icon_x = ICON_LIST_X;
     }
     /* The title, moved right by its icon's width (half of it if centred). */
@@ -304,7 +334,7 @@ static void plan_rows(const uint8_t *glyphs, int title_limit, bool back, RowDeco
         deco[0].back = true;
         deco[0].first_col = (int8_t)(first < 0 ? 0 : first);
         if (first >= 0) {
-            const int glyph_x = col_x(first) + (col_x(first + 6) - col_x(first) - 16) / 2;
+            const int glyph_x = col_x(first) + (col_x(first + 6) - col_x(first) - TEXT_FONT.w) / 2;
             deco[0].dx = (int16_t)(glyph_x < BACK_TITLE_X ? BACK_TITLE_X - glyph_x : 0);
         }
         return;
@@ -313,7 +343,7 @@ static void plan_rows(const uint8_t *glyphs, int title_limit, bool back, RowDeco
     if (ti == LOOK_ICON_NONE) return;
     const int lc = last_col(glyphs, 0);
     const int shift = first < 6 ? ICON_BOX + TITLE_ICON_GAP + 2 : (ICON_BOX + TITLE_ICON_GAP) / 2;
-    const int glyph_x = col_x(first) + (col_x(first + 6) - col_x(first) - 16) / 2;
+    const int glyph_x = col_x(first) + (col_x(first + 6) - col_x(first) - TEXT_FONT.w) / 2;
     if (col_x(lc + 6) + shift > title_limit) return;
     deco[0] = (RowDeco){ti, 2, (int8_t)first, (int16_t)shift,
                         (int16_t)(glyph_x + shift - ICON_BOX - TITLE_ICON_GAP), false, false};
@@ -323,7 +353,7 @@ static void plan_rows(const uint8_t *glyphs, int title_limit, bool back, RowDeco
  * centred in its cell as panel-color.c draws them, in their roles' colours. */
 static void row_glyphs(const Band *b, const PanelFrame *f, int page, int from, int dx, bool selected)
 {
-    const PanelFont *font = &panel_font_spleen16x32;
+    const PanelFont *font = &TEXT_FONT;
     const uint8_t *g = f->glyphs + (size_t)page * OLED_WIDTH;
     const uint8_t *ro = f->roles + (size_t)page * OLED_WIDTH;
     const int y = page * ROW_PITCH + ROW_TEXT_Y;
@@ -336,7 +366,7 @@ static void row_glyphs(const Band *b, const PanelFrame *f, int page, int from, i
             fg = wire.fg[ro[c]];
         const int cx0 = col_x(c), cx1 = c + 6 > OLED_WIDTH ? W : col_x(c + 6);
         const char s[2] = {(char)g[c], 0};
-        text(b, cx0 + (cx1 - cx0 - font->w) / 2 + dx, y, s, fg, 0, W);
+        textf(b, font, cx0 + (cx1 - cx0 - font->w) / 2 + dx, y, s, fg, 0, W);
     }
 }
 
@@ -356,10 +386,10 @@ static void draw_row_decos(const Band *b, const PanelFrame *f, const RowDeco dec
         const RowDeco *d = &deco[p];
         if (!d->kind) continue;
         const int y = p * ROW_PITCH + ROW_TEXT_Y;
-        if (b->y0 >= y + 32 || b->y0 + b->rows <= y) continue;
+        if (b->y0 >= y + TEXT_FONT.h || b->y0 + b->rows <= y) continue;
         /* Over the glyphs' rows only: the selection bar and the title's rule
          * in the leading stay as they were. */
-        fill(b, 0, y, W, 32, d->selected ? wire.select_bg : wire.bg);
+        fill(b, 0, y, W, TEXT_FONT.h, d->selected ? wire.select_bg : wire.bg);
         row_glyphs(b, f, p, d->first_col, d->dx, d->selected);
         draw_icon(b, d->icon, d->icon_x, p * ROW_PITCH + (ROW_PITCH - ICON_BOX) / 2, icon_color(f, d, p));
         if (d->back) chevron(b, BACK_ARROW_X, y + 4, 24, -1, wire.fg[OLED_ROLE_TEXT]);
@@ -503,7 +533,7 @@ static void draw_button(const Band *b, const Button *btn, int permille)
         fill(b, x, y, w, h, wire.bg);
         if (fx > x) fill(b, x, y, fx - x, h, wire.select_bg);
         frame(b, x, y, w, h, 2, wire.select_bg);
-        const int tx = x + (w - text_w(label)) / 2, ty = y + (h - panel_font_spleen16x32.h) / 2;
+        const int tx = x + (w - text_w(label)) / 2, ty = y + (h - UI_FONT.h) / 2;
         text(b, tx, ty, label, wire.select_fg, x, fx);
         text(b, tx, ty, label, wire.fg[OLED_ROLE_TEXT], fx, x + w);
         return;
@@ -592,7 +622,7 @@ esp_err_t oled_init(void)
     build_wire_palette();
     /* Spleen 16x32 in each 22-px column and 40-px row: 2-px strokes and
        ~20-px capitals, instead of the 5x7 at 4x5 (4-5 px strokes, 35 px). */
-    panel_color_set_font(&panel_font_spleen16x32);
+    panel_color_set_font(&TEXT_FONT);
     if (!st7796_init()) {
         ESP_LOGE(TAG, "ST7796 init failed");
         return ESP_FAIL;
@@ -837,7 +867,7 @@ static void seed_fn(const Band *b, const void *v)
     if (c->title) {
         /* One line if it fits, else two, split at the space that balances
          * them best ("Word 12 of 24" -> "Word 12" / "of 24"). */
-        const int fit = (iw - 8) / panel_font_spleen16x32.w;
+        const int fit = (iw - 8) / UI_FONT.w;
         const int n = (int)strlen(c->title);
         if (n <= fit) {
             text(b, ix + 4, iy + 6, c->title, wire.fg[OLED_ROLE_DIM], ix + 2, ix + iw - 2);
@@ -944,10 +974,10 @@ static void flow_fn(const Band *b, const void *v)
         frame(b, r.x, r.y, r.w, r.h, 2, f->recheck[i] ? wire.fg[OLED_ROLE_WARN] : lw.line);
         char num[12];
         snprintf(num, sizeof num, "%2d", i + 1);
-        const int ty = r.y + (r.h - panel_font_spleen16x32.h) / 2;
+        const int ty = r.y + (r.h - UI_FONT.h) / 2;
         text(b, r.x + 8, ty, num, lit ? wire.select_fg : wire.fg[OLED_ROLE_DIM], r.x, r.x + r.w);
         const char *w = seed_keys_word(f->words[i]);
-        text(b, r.x + 8 + 3 * panel_font_spleen16x32.w, ty, w ? w : "?",
+        text(b, r.x + 8 + 3 * UI_FONT.w, ty, w ? w : "?",
              lit ? wire.select_fg : wire.fg[OLED_ROLE_TEXT], r.x, r.x + r.w);
     }
     const int rows = seed_flow_review_rows(f);
@@ -973,7 +1003,7 @@ static void flow_fn(const Band *b, const void *v)
     fill(b, r.x, r.y, r.w, r.h, wire.bg);
     if (fx > r.x) fill(b, r.x, r.y, fx - r.x, r.h, wire.select_bg);
     frame(b, r.x, r.y, r.w, r.h, 2, wire.select_bg);
-    const int tx = r.x + (r.w - text_w(label)) / 2, ty = r.y + (r.h - panel_font_spleen16x32.h) / 2;
+    const int tx = r.x + (r.w - text_w(label)) / 2, ty = r.y + (r.h - UI_FONT.h) / 2;
     text(b, tx, ty, label, wire.select_fg, r.x, fx);
     text(b, tx, ty, label, wire.fg[OLED_ROLE_TEXT], fx, r.x + r.w);
 }
@@ -1013,7 +1043,7 @@ typedef struct {
 static void boot_fn(const Band *b, const void *v)
 {
     const BootCtx *c = v;
-    const int cell = panel_font_spleen16x32.w;
+    const int cell = UI_FONT.w;
     const int logo_w = 2 * LOOK_LOGO_W;
     draw_logo(b, BOOT_LOGO_X, BOOT_LOGO_Y);
     text_glow(b, BOOT_LOGO_X + (logo_w - text_w("LeekWallet")) / 2, BOOT_WORD_Y, "LeekWallet",
@@ -1104,7 +1134,7 @@ static void list_row(const Band *b, const ListCtx *c, int i, int top)
     const TouchItem *it = &l->item[i];
     const int h = touch_list_item_h(l, i);
     if (b->y0 >= top + h || b->y0 + b->rows <= top) return;
-    const PanelFont *font = &panel_font_spleen16x32;
+    const PanelFont *font = &UI_FONT;
     const uint16_t ink = it->danger ? wire.fg[OLED_ROLE_DANGER] : wire.fg[OLED_ROLE_TEXT];
     const uint16_t dim = wire.fg[OLED_ROLE_DIM];
 
@@ -1166,7 +1196,7 @@ static void list_fn(const Band *b, const void *ctx)
 {
     const ListCtx *c = ctx;
     const TouchList *l = c->l;
-    const PanelFont *font = &panel_font_spleen16x32;
+    const PanelFont *font = &UI_FONT;
 
     /* The rows, clipped under the header. */
     if (b->y0 + b->rows > TOUCH_LIST_HEADER_H) {
