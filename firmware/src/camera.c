@@ -900,6 +900,9 @@ bool camera_start(void)
         if (sensor->set_pixformat(sensor, PIXFORMAT_YUV422) != 0) {
             ESP_LOGW(TAG, "GC2145: YUV422 refused; the picture will be wrong");
         }
+        /* Every frame is labelled with this (esp_camera.c), and the capture
+           still keeps one byte a pixel, the Y: grayscale is what arrives. */
+        sensor->pixformat = PIXFORMAT_GRAYSCALE;
     }
     /* Raw register tuning below is the OV5640's register map. Another
        sensor's driver may truncate the 16-bit addresses (the GC2145's

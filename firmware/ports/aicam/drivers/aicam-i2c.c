@@ -96,6 +96,11 @@ bool aicam_power_up(void)
         ESP_LOGE(TAG, "AW9523 id 0x%02x, expected 0x23", id);
         return false;
     }
+    /* Was the switched rail already on (a warm reset: the AW9523 is on the
+       always-on supply and keeps its state), or is this a cold start? */
+    const int out_before = aw_read(AW_OUT1), cfg_before = aw_read(AW_CFG1);
+    const bool rail_was_on = out_before >= 0 && cfg_before >= 0 &&
+                             (out_before & AICAM_P1_PWR_EN) && !(cfg_before & AICAM_P1_PWR_EN);
     /* The latch first, then the directions: rail on, touch running, amp
        muted, fill light off. Every other port-1 pin stays an input. */
     const uint8_t outs = AICAM_P1_PWR_EN | AICAM_P1_FILL | AICAM_P1_TP_RST | AICAM_P1_AMP_OFF;
@@ -108,7 +113,12 @@ bool aicam_power_up(void)
         ESP_LOGE(TAG, "AW9523 power-up writes failed");
         return false;
     }
-    vTaskDelay(pdMS_TO_TICKS(50));   /* the rail settles, the panel powers on */
+    /* The panel's reset is an RC on the switched rail: from cold it needs
+       time to come out of reset before it takes a command, or it ignores
+       the whole init and stays black (seen after the first unplug,
+       2026-12-01). Elecrow's firmware waits ~400 ms here. */
+    vTaskDelay(pdMS_TO_TICKS(rail_was_on ? 50 : 400));
+    ESP_LOGI(TAG, "3V3 rail %s", rail_was_on ? "was on (warm reset)" : "switched on (cold start)");
     powered = true;
     return true;
 }
@@ -129,5 +139,7 @@ void aicam_backlight(uint16_t permille)
 {
     if (!powered) return;
     if (permille > 1000) permille = 1000;
-    aw_write(AW_DIM_P1_3, (uint8_t)((uint32_t)permille * 255 / 1000));
+    /* Elecrow's mapping: anything on is at least 55 of 255, below which
+       this panel is as good as dark. */
+    aw_write(AW_DIM_P1_3, permille ? (uint8_t)(55 + (uint32_t)permille * 200 / 1000) : 0);
 }
