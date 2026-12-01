@@ -59,23 +59,37 @@ endif()
 # and keys; touch-board.c is button.h here instead. LEEK_S3T comes from
 # platformio.ini's cmake_extra_args, like LEEK_CAMERA_DRIVER.
 set(app_includes "")
-if(LEEK_S3T)
+if(LEEK_S3T OR LEEK_AICAM)
     set(P ${CMAKE_SOURCE_DIR}/ports)
     list(REMOVE_ITEM app_sources ${CMAKE_SOURCE_DIR}/src/button.c)
-    # The legacy I2C driver's users (sdkconfig.s3t): none on this board.
+    # The legacy I2C driver's users (sdkconfig.s3t): none on these boards.
     list(REMOVE_ITEM app_sources ${CMAKE_SOURCE_DIR}/src/oled.c
          ${CMAKE_SOURCE_DIR}/src/se-optiga.c ${CMAKE_SOURCE_DIR}/src/se-bench.c)
     list(REMOVE_ITEM app_requires leek-se-optiga)
     list(APPEND app_sources
-         ${P}/esp32s3t/drivers/s3t-i2c.c ${P}/esp32s3t/drivers/st7796-idf.c
-         ${P}/esp32s3t/drivers/touch-ft6336-idf.c ${P}/esp32s3t/drivers/s3t-board.c
          ${P}/touch/oled-st7796.c ${P}/touch/touch-board.c
          ${P}/touch/look/look.c ${P}/touch/look/look-art.c
          ${CMAKE_SOURCE_DIR}/src/fonts/spleen16x32.c
          ${CMAKE_SOURCE_DIR}/src/fonts/spleen12x24.c
          ${CMAKE_SOURCE_DIR}/src/fonts/spleen8x16.c)
-    list(APPEND app_includes ${P}/esp32s3t/drivers ${P}/touch ${P}/touch/look)
+    list(APPEND app_includes ${P}/touch ${P}/touch/look)
     list(APPEND app_requires esp_driver_i2c esp_driver_ledc esp_driver_gpio)
+endif()
+if(LEEK_S3T)
+    list(APPEND app_sources
+         ${P}/esp32s3t/drivers/s3t-i2c.c ${P}/esp32s3t/drivers/st7796-idf.c
+         ${P}/esp32s3t/drivers/touch-ft6336-idf.c ${P}/esp32s3t/drivers/s3t-board.c)
+    list(APPEND app_includes ${P}/esp32s3t/drivers)
+endif()
+# The ELECROW AI Camera (env:aicam): its own panel (ST7789 240x284), touch
+# (CST816T) and power (AW9523B) drivers under the same touch UI, and the
+# host link on UART0 (LEEK_PROTOCOL_UART, its CH340K).
+if(LEEK_AICAM)
+    list(APPEND app_sources
+         ${P}/aicam/drivers/aicam-i2c.c ${P}/aicam/drivers/st7789-aicam.c
+         ${P}/aicam/drivers/touch-cst816-aicam.c ${P}/aicam/drivers/aicam-board.c)
+    list(APPEND app_includes ${P}/aicam/drivers)
+    list(APPEND app_requires esp_driver_uart)
 endif()
 
 idf_component_register(

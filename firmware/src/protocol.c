@@ -33,8 +33,39 @@
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "driver/usb_serial_jtag.h"
 #include "esp_log.h"
+
+/*
+ * The port the host protocol and the console share: the S3's own
+ * USB-Serial-JTAG, or UART0 where a USB-to-serial chip is the board's only
+ * USB (LEEK_PROTOCOL_UART: the AI Camera's CH340K, whose native USB pins
+ * are camera lines). Same framing either way; at 115200 baud, the rate every
+ * host opens its port at, which a native CDC ignores and a CH340 keeps.
+ */
+#ifndef LEEK_PROTOCOL_UART
+#define LEEK_PROTOCOL_UART 0
+#endif
+#if LEEK_PROTOCOL_UART
+#include "driver/uart.h"
+#define LINK_UART UART_NUM_0
+static int link_write(const void *p, size_t n, TickType_t wait)
+{
+    (void)wait;   /* blocks until queued */
+    return uart_write_bytes(LINK_UART, p, n);
+}
+static void link_wait_tx_done(TickType_t wait) { uart_wait_tx_done(LINK_UART, wait); }
+static int link_read(void *p, size_t n, TickType_t wait)
+{
+    return uart_read_bytes(LINK_UART, p, (uint32_t)n, wait);
+}
+#define LINK_NAME "UART0"
+#else
+#include "driver/usb_serial_jtag.h"
+#define link_write        usb_serial_jtag_write_bytes
+#define link_wait_tx_done usb_serial_jtag_wait_tx_done
+#define link_read         usb_serial_jtag_read_bytes
+#define LINK_NAME "USB-Serial-JTAG"
+#endif
 
 #include "cbor.h"
 #include "memzero.h"
@@ -246,13 +277,13 @@ static void usb_write_frame(const uint8_t *frame, size_t len)
     while (sent < total) {
         size_t n = total - sent;
         if (n > PROTOCOL_USB_TX_CHUNK) n = PROTOCOL_USB_TX_CHUNK;
-        int w = usb_serial_jtag_write_bytes(out + sent, n, portMAX_DELAY);
+        int w = link_write(out + sent, n, portMAX_DELAY);
         if (w <= 0) {
             break;      /* driver gone; nothing more can be sent */
         }
         sent += (size_t)w;
     }
-    usb_serial_jtag_wait_tx_done(pdMS_TO_TICKS(100));
+    link_wait_tx_done(pdMS_TO_TICKS(100));
 #ifndef LEEK_HOST_TEST
     xSemaphoreGiveRecursive(usb_tx_lock);
 #endif
@@ -1970,7 +2001,7 @@ static bool rx_pump(void)
 {
     uint8_t chunk[RX_CHUNK];
 
-    int n = usb_serial_jtag_read_bytes(chunk, sizeof(chunk), pdMS_TO_TICKS(100));
+    int n = link_read(chunk, sizeof(chunk), pdMS_TO_TICKS(100));
     if (n <= 0) {
         return false;
     }
@@ -1997,7 +2028,7 @@ static bool rx_pump(void)
 static void protocol_task(void *arg)
 {
     (void)arg;
-    ESP_LOGI(TAG, "Protocol endpoint listening on USB-Serial-JTAG");
+    ESP_LOGI(TAG, "Protocol endpoint listening on " LINK_NAME);
 
     for (;;) {
         rx_pump();
@@ -2035,13 +2066,22 @@ void protocol__reset_for_test(void)
 
 void protocol_start(void)
 {
+#if LEEK_PROTOCOL_UART
+    /* The console already runs UART0 at its baud rate; the driver keeps it.
+       Console logs still go straight to the FIFO, so they and a frame are
+       kept apart by usb_tx_lock and the wait for the frame to leave, as on
+       USB. */
+    esp_err_t err = uart_driver_install(LINK_UART, PROTOCOL_USB_RX_BUF, PROTOCOL_USB_TX_BUF, 0,
+                                        NULL, 0);
+#else
     usb_serial_jtag_driver_config_t cfg = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
     cfg.rx_buffer_size = PROTOCOL_USB_RX_BUF;
     cfg.tx_buffer_size = PROTOCOL_USB_TX_BUF;
 
     esp_err_t err = usb_serial_jtag_driver_install(&cfg);
+#endif
     if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
-        ESP_LOGE(TAG, "USB-Serial-JTAG driver install failed: %d", err);
+        ESP_LOGE(TAG, LINK_NAME " driver install failed: %d", err);
         return;
     }
 

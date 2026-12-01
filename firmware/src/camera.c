@@ -802,6 +802,11 @@ static void timing_log_maybe(const uint8_t *frame)
 #ifndef BOARD_VIEWFINDER_ROTATE
 #define BOARD_VIEWFINDER_ROTATE 0
 #endif
+/* The sensor clock: 20 MHz, or the board's (the AI Camera runs its OV5640
+   at 10, as Elecrow's own firmware does). */
+#ifndef BOARD_CAM_XCLK_HZ
+#define BOARD_CAM_XCLK_HZ 20000000
+#endif
 
 bool camera_start(void)
 {
@@ -839,7 +844,7 @@ bool camera_start(void)
         .pin_href       = PIN_CAM_HREF,
         .pin_pclk       = PIN_CAM_PCLK,
 
-        .xclk_freq_hz   = 20000000,
+        .xclk_freq_hz   = BOARD_CAM_XCLK_HZ,
         .ledc_timer     = LEDC_TIMER_0,
         .ledc_channel   = LEDC_CHANNEL_0,
 
