@@ -537,7 +537,8 @@ static void autoexp_apply(const AutoExpApply *ap)
     if (sensor->set_ae_level != NULL) {
         sensor->set_ae_level(sensor, sensor_ae_level(ap->bias));
     }
-    if (sensor->set_reg == NULL) {
+    /* OV5640 registers (see camera_start()). */
+    if (sensor->set_reg == NULL || sensor->id.PID != OV5640_PID) {
         return;
     }
     if (CAMERA_SHUTTER_CAP_LINES > 0) {
@@ -736,8 +737,8 @@ static void sensor_exposure(unsigned *lines, unsigned *gain_x10)
     *lines = 0;
     *gain_x10 = 0;
     sensor_t *sensor = esp_camera_sensor_get();
-    if (sensor == NULL || sensor->get_reg == NULL) {
-        return;
+    if (sensor == NULL || sensor->get_reg == NULL || sensor->id.PID != OV5640_PID) {
+        return;   /* OV5640 registers: "exp 0 lines gain 0.0x" elsewhere */
     }
     const int e0 = sensor->get_reg(sensor, 0x3500, 0xFF);
     const int e1 = sensor->get_reg(sensor, 0x3501, 0xFF);
@@ -889,6 +890,21 @@ bool camera_start(void)
      */
     camera_set_orientation(orientation);
     sensor_t *sensor = esp_camera_sensor_get();
+    /*
+     * The GC2145 (the AI Camera's sensor, though sold as an OV5640 board):
+     * its driver refuses GRAYSCALE and leaves the sensor in RGB565, so the
+     * byte the capture keeps per pixel was half a colour, not brightness.
+     * Its YUV422 is Y Cb Y Cr, Y first: the byte GRAYSCALE keeps.
+     */
+    if (sensor != NULL && sensor->id.PID == GC2145_PID && sensor->set_pixformat != NULL) {
+        if (sensor->set_pixformat(sensor, PIXFORMAT_YUV422) != 0) {
+            ESP_LOGW(TAG, "GC2145: YUV422 refused; the picture will be wrong");
+        }
+    }
+    /* Raw register tuning below is the OV5640's register map. Another
+       sensor's driver may truncate the 16-bit addresses (the GC2145's
+       writes 0x3C01 to 0x01, 0x5688 to 0x88): only on an OV5640. */
+    const bool ov5640 = sensor != NULL && sensor->id.PID == OV5640_PID;
     if (sensor != NULL) {
         /*
          * Expose for the screen, not for the room.
@@ -932,14 +948,14 @@ bool camera_start(void)
          * 1.0x on a dim screen and "exp" falls; try 8 with
          * -DCAMERA_GAIN_CEILING_X=8 for dim phones.
          */
-        if (sensor->set_reg != NULL) {
+        if (ov5640 && sensor->set_reg != NULL) {
             sensor->set_reg(sensor, 0x3A18, 0x3FF,
                             camera_tune_gain_ceiling_reg(CAMERA_GAIN_CEILING_X));
         }
         /* Banding at the local mains frequency, not the driver's fixed
            50 Hz. Measure: a printed code under room LED light shows no
            rolling dark bands in the PC stream. */
-        if (sensor->set_reg != NULL) {
+        if (ov5640 && sensor->set_reg != NULL) {
             sensor->set_reg(sensor, 0x3C01, CAMERA_TUNE_BAND_3C01_MASK,
                             camera_tune_band_3c01(CAMERA_MAINS_HZ));
             sensor->set_reg(sensor, 0x3C00, CAMERA_TUNE_BAND_3C00_MASK,
@@ -948,13 +964,13 @@ bool camera_start(void)
         /* Cap the shutter, both banding variants, and weight the metering
            to the middle of the view. Exposure stays automatic: no manual
            value that could stretch a frame (see above). */
-        if (sensor->set_reg != NULL && CAMERA_SHUTTER_CAP_LINES > 0) {
+        if (ov5640 && sensor->set_reg != NULL && CAMERA_SHUTTER_CAP_LINES > 0) {
             const uint16_t cap = camera_tune_shutter_cap(CAMERA_SHUTTER_CAP_LINES,
                                                          CAMERA_DRIVER_VTS);
             sensor->set_reg(sensor, 0x3A02, 0xFFFF, cap);
             sensor->set_reg(sensor, 0x3A14, 0x0FFF, cap);
         }
-        if (sensor->set_reg != NULL && CAMERA_AEC_CENTRE) {
+        if (ov5640 && sensor->set_reg != NULL && CAMERA_AEC_CENTRE) {
             uint8_t w[8];
             camera_tune_aec_pack(CAMERA_TUNE_AEC_CENTRE, w);
             for (int i = 0; i < 8; i++) {
