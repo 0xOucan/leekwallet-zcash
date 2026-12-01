@@ -5,8 +5,8 @@
  * an ES8311 codec, a PCF85063 RTC and a QMI8658 IMU.
  *
  * The same screen, touch and camera as the RP2350 touch board, so the same
- * touch UI (ports/rp2350/drivers/oled-st7796.c, ports/rp2350/firmware/
- * touch-board.c) with ESP-IDF drivers underneath (ports/esp32s3t/drivers).
+ * touch UI (ports/touch: oled-st7796.c, touch-board.c, look/) with ESP-IDF
+ * drivers underneath (ports/esp32s3t/drivers).
  * The wiring lives once, in ports/esp32s3t/drivers/s3t-pins.h.
  *
  * Touch only, like the RP2350 board. The PWR key is the AXP2101's (a long

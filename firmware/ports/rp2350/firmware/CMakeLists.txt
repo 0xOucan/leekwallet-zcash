@@ -37,6 +37,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../leek_core.cmake)
 
 set(S ${LEEK_FW}/src)
 set(D ${LEEK_PORT}/drivers)
+set(T ${LEEK_PORT}/../touch)
 
 # The firmware/src units leek_core.cmake leaves out "because they need
 # board.h", and the touch widgets. Built with the sim's warning set, as the
@@ -53,22 +54,24 @@ set(LEEK_FW_UI_SRC
     # them with LEEK_HAS_SDCARD 0; sdcard.c needs a filesystem besides).
     ${S}/touch-ui.c ${S}/pin-pad.c ${S}/seed-keys.c ${S}/seed-flow.c ${S}/scan-keys.c ${S}/touch-list.c
     ${S}/fonts/spleen16x32.c
-    # The panel and touch drivers (shared with the touch demo).
-    ${D}/st7796.c ${D}/oled-st7796.c ${D}/touch-ft6336.c
+    # The panel and touch drivers (shared with the touch demo), and the
+    # renderer every touch board shares (ports/touch).
+    ${D}/st7796.c ${T}/oled-st7796.c ${D}/touch-ft6336.c
     # The website look: palette, boot screen, icons, the key spark.
-    ${LEEK_PORT}/look/look.c ${LEEK_PORT}/look/look-art.c
+    ${T}/look/look.c ${T}/look/look-art.c
 )
 # New port code, under -Werror.
 set(LEEK_FW_NEW_SRC
     ${CMAKE_CURRENT_LIST_DIR}/main.c
-    ${CMAKE_CURRENT_LIST_DIR}/touch-board.c
+    ${T}/touch-board.c
+    ${CMAKE_CURRENT_LIST_DIR}/rp2350-board.c
     ${CMAKE_CURRENT_LIST_DIR}/usb-link.c
     ${CMAKE_CURRENT_LIST_DIR}/usb-descriptors.c
     ${CMAKE_CURRENT_LIST_DIR}/usb-reset.c
 )
 
 add_executable(leek_firmware ${LEEK_FW_UI_SRC} ${LEEK_FW_NEW_SRC})
-target_include_directories(leek_firmware PRIVATE ${CMAKE_CURRENT_LIST_DIR} ${D} ${LEEK_PORT}/look)
+target_include_directories(leek_firmware PRIVATE ${CMAKE_CURRENT_LIST_DIR} ${D} ${T} ${T}/look)
 target_compile_definitions(leek_firmware PRIVATE
     LEEK_BOARD_RP2350T=1
     LEEK_USB_VID=${LEEK_USB_VID} LEEK_USB_PID=${LEEK_USB_PID}

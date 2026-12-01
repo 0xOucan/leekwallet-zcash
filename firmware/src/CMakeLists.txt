@@ -69,11 +69,10 @@ if(LEEK_S3T)
     list(APPEND app_sources
          ${P}/esp32s3t/drivers/s3t-i2c.c ${P}/esp32s3t/drivers/st7796-idf.c
          ${P}/esp32s3t/drivers/touch-ft6336-idf.c ${P}/esp32s3t/drivers/s3t-board.c
-         ${P}/rp2350/drivers/oled-st7796.c ${P}/rp2350/firmware/touch-board.c
-         ${P}/rp2350/look/look.c ${P}/rp2350/look/look-art.c
+         ${P}/touch/oled-st7796.c ${P}/touch/touch-board.c
+         ${P}/touch/look/look.c ${P}/touch/look/look-art.c
          ${CMAKE_SOURCE_DIR}/src/fonts/spleen16x32.c)
-    list(APPEND app_includes ${P}/esp32s3t/drivers ${P}/rp2350/drivers
-         ${P}/rp2350/look ${P}/rp2350/firmware)
+    list(APPEND app_includes ${P}/esp32s3t/drivers ${P}/touch ${P}/touch/look)
     list(APPEND app_requires esp_driver_i2c esp_driver_ledc esp_driver_gpio)
 endif()
 

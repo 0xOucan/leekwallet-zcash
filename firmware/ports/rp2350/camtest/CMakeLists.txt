@@ -18,8 +18,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/../drivers/camera.cmake)
 add_executable(leek_camtest
     main.c
     # the panel and touch, as the touch demo builds them
-    ../drivers/st7796.c ../drivers/oled-st7796.c ../drivers/touch-ft6336.c
-    ../look/look.c ../look/look-art.c
+    ../drivers/st7796.c ../../touch/oled-st7796.c ../drivers/touch-ft6336.c
+    ../../touch/look/look.c ../../touch/look/look-art.c
     ${FW}/src/oled-core.c ${FW}/src/font5x7.c ${FW}/src/qrcode.c
     ${FW}/src/panel-color.c ${FW}/src/touch-ui.c ${FW}/src/fonts/spleen16x32.c
     ${FW}/src/pin-pad.c ${FW}/src/seed-keys.c ${FW}/src/seed-flow.c ${FW}/src/scan-keys.c ${FW}/src/touch-list.c
@@ -39,7 +39,7 @@ set_source_files_properties(${QUIRC}/quirc.c ${QUIRC}/identify.c ${QUIRC}/decode
     ${QUIRC}/version_db.c PROPERTIES
     COMPILE_DEFINITIONS "QUIRC_FLOAT_TYPE=float;QUIRC_USE_TGMATH;QUIRC_FAST_PERSPECTIVE=1"
     COMPILE_OPTIONS "-O2;-Wno-sign-compare;-Wno-type-limits")
-target_include_directories(leek_camtest PRIVATE ../touchdemo/shim ../drivers ../look ${FW}/src ${TZ}
+target_include_directories(leek_camtest PRIVATE ../touchdemo/shim ../drivers ../../touch ../../touch/look ${FW}/src ${TZ}
     ${QUIRC} ../compat/include)
 target_compile_definitions(leek_camtest PRIVATE LEEK_BOARD_RP2350T=1 LEEK_HW_RNG_HOOKS=1
     USE_BIP39_CACHE=0 USE_BIP32_CACHE=0)

@@ -1,7 +1,7 @@
 /*
- * The RP2350 touch board's input: button.h on the FT6336, through
- * touch-ui.c, and the native PIN pad and seed flow handed to ui.c through
- * its ui_touch_* hooks. See touch-board.h for who runs what.
+ * A touch board's input (the RP2350 and ESP32-S3 touch boards): button.h on
+ * the FT6336, through touch-ui.c, and the native PIN pad and seed flow handed
+ * to ui.c through its ui_touch_* hooks. See touch-board.h for who runs what.
  *
  * Nothing here logs a key, a digit, a word or the pad's layout.
  */
@@ -17,7 +17,6 @@
 
 #include "board.h"
 #include "button.h"
-#include "camera-rp2350.h"
 #include "camera.h"
 #include "esp_err.h"
 #include "esp_log.h"
@@ -89,9 +88,9 @@ static void bus_unlock(void)
     xSemaphoreGiveRecursive(i2c_lock);
 }
 
-/* camera-rp2350.h's weak hooks. */
-void camera_rp2350_bus_lock(void) { bus_lock(); }
-void camera_rp2350_bus_unlock(void) { bus_unlock(); }
+/* For a board whose camera driver talks on the touch panel's bus. */
+void touch_board_bus_lock(void) { bus_lock(); }
+void touch_board_bus_unlock(void) { bus_unlock(); }
 
 static bool touch_read(int *x, int *y)
 {
@@ -356,7 +355,7 @@ static int scan_quarter;
 
 static OledScanView scan_view(void)
 {
-    const uint8_t o = camera_orientation(), d = camera_rp2350_default_orientation();
+    const uint8_t o = camera_orientation(), d = touch_board_camera_orientation();
     return (OledScanView){.pressed = scan_key_down,
                           .zoom = camera_zoom_label(),
                           .mirrored = scan_keys_mirrored(o, d),
@@ -398,11 +397,11 @@ static void scan_press(int key)
         const uint8_t n = scan_keys_mirror(o);
         camera_set_orientation(n);
         ESP_LOGI(TAG, "camera orientation %u -> %u%s", o, n,
-                 scan_keys_mirrored(n, camera_rp2350_default_orientation()) ? " (mirrored)" : "");
+                 scan_keys_mirrored(n, touch_board_camera_orientation()) ? " (mirrored)" : "");
         scan_draw_key(SCAN_KEY_MIRROR);
         scan_note_shown(&(OledScanView){.zoom = camera_zoom_label(),
                                         .mirrored = scan_keys_mirrored(
-                                            n, camera_rp2350_default_orientation())});
+                                            n, touch_board_camera_orientation())});
         ui_invalidate();
         break;
     }

@@ -27,6 +27,7 @@
  */
 #include "oled-st7796.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "backlight-level.h"
