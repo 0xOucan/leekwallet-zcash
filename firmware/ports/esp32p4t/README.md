@@ -16,9 +16,10 @@ CH343P: the USB-C port marked **UART**.
 | Part | State |
 |---|---|
 | Wallet, both Zcash signers (C, Rust for `riscv32imafc`) | builds |
-| ST7796 panel, FT6336 touch | builds; orientation to be checked on a working screen |
-| Host link over the CH343P | builds; the host apps do not list 1a86:55d3 yet |
-| Camera (OV5647, MIPI-CSI) | not yet: `esp_video`, then the scan path |
+| ST7796 panel, FT6336 touch | bench: picture right way up, PIN set by touch |
+| Boot, 32 MB PSRAM, PIN vault | bench: boots on rev v3.2, vault v3 created |
+| Host link over the CH343P | protocol listening on UART0; the host apps do not list 1a86:55d3 yet |
+| Camera (OV5647, MIPI-CSI) | bench: QR scan, testnet tx signed. `esp_video` 2.6 (`components/README.md`), RAW10 1280x960 -> 320x240 gray, ~12 fps |
 | microSD | not yet: needs the on-chip LDO channel 4 for its pull-ups |
 | Wi-Fi / BLE | not yet: the C6, over `esp_hosted` |
 
@@ -44,7 +45,9 @@ image does not run on rev < 3 boards (and a rev < 3 image not on these).
 ## Flash
 
 The bench board's ROM (ESP32-P4 rev v3.2, ECO7) does not sync with the
-esptool 4.9 PlatformIO ships; esptool 5.x does. Check the board first (read
+esptool 4.9 PlatformIO ships; esptool 5.x does (5.7.0 on the bench:
+`esptool --chip esp32p4 -p <port> -b 921600 write-flash @flash_args` from
+build-p4/). Check the board first (read
 only), then write; never `erase-flash`, which would wipe the vault.
 
 ```sh

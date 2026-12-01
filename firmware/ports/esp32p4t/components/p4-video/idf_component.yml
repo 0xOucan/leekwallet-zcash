@@ -1,0 +1,7 @@
+## The ESP32-P4 camera on ESP-IDF 5.5.6 needs esp_video >= 2.4.1 (README.md
+## next to this directory): older versions fail to start the stream.
+dependencies:
+  idf: ">=5.5.6"
+  espressif/esp_video:
+    version: "2.6.*"
+    public: true

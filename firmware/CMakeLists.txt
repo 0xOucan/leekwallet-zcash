@@ -61,7 +61,11 @@ endif()
 # source of truth and not two that can disagree.
 # ---------------------------------------------------------------------------
 if(NOT LEEK_CAMERA_DRIVER)
-    set(EXCLUDE_COMPONENTS esp32-camera esp_jpeg quirc)
+    set(EXCLUDE_COMPONENTS esp32-camera esp_jpeg)
+    # The P4's camera is esp_video (ports/esp32p4t), but it decodes with quirc.
+    if(NOT LEEK_P4)
+        list(APPEND EXCLUDE_COMPONENTS quirc)
+    endif()
 endif()
 # The touch boards have no legacy-I2C user (sdkconfig.s3t): the OPTIGA
 # bring-up, which drives the old driver, is left out of its image.
@@ -75,7 +79,11 @@ endif()
 # pass reaches every component from here instead.
 if(LEEK_P4)
     # PlatformIO adds src/ as the main component itself; idf.py does not.
-    list(APPEND EXTRA_COMPONENT_DIRS ${CMAKE_CURRENT_LIST_DIR}/src)
+    list(APPEND EXTRA_COMPONENT_DIRS ${CMAKE_CURRENT_LIST_DIR}/src
+         ${CMAKE_CURRENT_LIST_DIR}/ports/esp32p4t/components/p4-video)
+    # esp_video comes from the component manager: its own lock file, so a
+    # P4 build never rewrites the one the PlatformIO boards share.
+    idf_build_set_property(DEPENDENCIES_LOCK ${CMAKE_CURRENT_LIST_DIR}/dependencies.p4.lock)
     idf_build_set_property(COMPILE_DEFINITIONS
         "LEEK_BOARD_P4T35=1;USE_BIP32_CACHE=0;USE_BIP39_CACHE=0;LEEK_PROTOCOL_UART=1;LEEK_ST7796_SPI_HZ=80000000;OLED_ST7796_BAND_ROWS=10"
         APPEND)

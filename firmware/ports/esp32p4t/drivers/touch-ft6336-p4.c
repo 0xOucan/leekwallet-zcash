@@ -3,10 +3,10 @@
  * (its INT, GPIO50, is not used). Its own reset, GPIO29, is pulsed here.
  * ports/esp32s3t/drivers/touch-ft6336-idf.c otherwise.
  *
- * The axis mapping below is the S3 board's, for the same 320x480 panel;
- * Waveshare's BSP mirrors X on this board (MADCTL 0x48 in portrait), so
- * LEEK_TOUCH_FLIP and LEEK_ST7796_MADCTL are to be checked on a working
- * screen (the bench board's is broken).
+ * The axis mapping below is the S3 board's, for the same 320x480 panel,
+ * with MADCTL 0x28: on the bench (2026-12-01, a board with a cracked
+ * screen) the picture read the right way up and taps set a PIN and
+ * opened the menus.
  *
  * The controller reports in the panel's portrait frame (x 0..319, y
  * 0..479). The UI is landscape (MADCTL 0x28, MV), mapped as on the RP2350

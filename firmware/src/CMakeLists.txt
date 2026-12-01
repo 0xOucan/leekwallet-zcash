@@ -87,7 +87,10 @@ endif()
 if(LEEK_P4)
     list(APPEND app_sources
          ${P}/esp32p4t/drivers/p4t-i2c.c ${P}/esp32p4t/drivers/st7796-p4.c
-         ${P}/esp32p4t/drivers/touch-ft6336-p4.c ${P}/esp32p4t/drivers/p4t-board.c)
+         ${P}/esp32p4t/drivers/touch-ft6336-p4.c ${P}/esp32p4t/drivers/p4t-board.c
+         ${P}/esp32p4t/drivers/camera-p4.c)
+    # camera-p4.c is camera.h here (esp_video), as camera-rp2350.c is there.
+    list(REMOVE_ITEM app_sources ${CMAKE_SOURCE_DIR}/src/camera.c)
     list(APPEND app_includes ${P}/esp32p4t/drivers ${CMAKE_SOURCE_DIR}/src)
 endif()
 # Under idf.py src/ is an ordinary component, not PlatformIO's main one, so
@@ -95,7 +98,8 @@ endif()
 # that sees IDF_TARGET but not -DLEEK_P4, hence the target test.
 if(IDF_TARGET STREQUAL "esp32p4")
     list(APPEND app_requires esp_driver_uart esp_driver_i2c esp_driver_ledc esp_driver_gpio
-                             esp_timer esp_pm esp_event esp_mm esp_driver_sdmmc efuse)
+                             esp_timer esp_pm esp_event esp_mm esp_driver_sdmmc efuse
+                             p4-video quirc)
 endif()
 # The ELECROW AI Camera (env:aicam): its own panel (ST7789 240x284), touch
 # (CST816T) and power (AW9523B) drivers under the same touch UI, and the

@@ -29,3 +29,12 @@ CONFIG_BT_ENABLED=n
 CONFIG_ESP_WIFI_ENABLED=n
 
 CONFIG_SPI_MASTER_ISR_IN_IRAM=n
+
+# Camera: the OV5647 through esp_video (ports/esp32p4t/drivers/camera-p4.c),
+# with the ISP pipeline controller running exposure and white balance, as in
+# Waveshare's 09_video_lcd_display demo.
+CONFIG_CAMERA_OV5647=y
+# Waveshare's mode for this board: RAW10 1280x960, 2x2 binned.
+CONFIG_CAMERA_OV5647_MIPI_RAW10_1280x960_BINNING_45FPS=y
+CONFIG_CAMERA_OV5647_MIPI_DEFAULT_FMT_RAW10_1280X960_BINNING_45FPS=y
+CONFIG_ESP_VIDEO_ENABLE_ISP_PIPELINE_CONTROLLER=y
