@@ -79,7 +79,7 @@ bool seed_flow_checksum(const uint16_t *words, int n)
 
 /* ------------------------------------------------------------------ layout */
 
-int seed_flow_review_rows(const SeedFlow *f) { return (f->count + 1) / 2; }
+int seed_flow_review_rows(const SeedFlow *f) { return (f->count + SEED_FLOW_COLS - 1) / SEED_FLOW_COLS; }
 
 static int max_top(const SeedFlow *f)
 {
@@ -91,8 +91,14 @@ bool seed_flow_key_rect(const SeedFlow *f, int key, SeedKeysRect *r)
 {
     switch (f->phase) {
     case SEED_FLOW_COUNT:
+#if TOUCH_PANEL_SMALL
+        /* Stacked, under the question. */
+        if (key == SEED_FLOW_KEY_12) { *r = (SeedKeysRect){20, 64, TOUCH_PANEL_W - 40, 66}; return true; }
+        if (key == SEED_FLOW_KEY_24) { *r = (SeedKeysRect){20, 142, TOUCH_PANEL_W - 40, 66}; return true; }
+#else
         if (key == SEED_FLOW_KEY_12) { *r = (SeedKeysRect){30, 80, 200, 120}; return true; }
         if (key == SEED_FLOW_KEY_24) { *r = (SeedKeysRect){250, 80, 200, 120}; return true; }
+#endif
         if (key == SEED_FLOW_KEY_EXIT) {
             *r = (SeedKeysRect){SEED_FLOW_CELL_X0, SEED_FLOW_FOOT_Y, SEED_FLOW_CELL_W, SEED_FLOW_FOOT_H};
             return true;
@@ -102,13 +108,16 @@ bool seed_flow_key_rect(const SeedFlow *f, int key, SeedKeysRect *r)
         return key >= 0 && key < SEED_KEYS_COUNT && seed_keys_key_rect(key, r);
     case SEED_FLOW_REVIEW:
         if (key == SEED_FLOW_KEY_EXIT || key == SEED_FLOW_KEY_IMPORT) {
-            const int col = key == SEED_FLOW_KEY_IMPORT;
-            *r = (SeedKeysRect){SEED_FLOW_CELL_X0 + col * (SEED_FLOW_CELL_W + SEED_FLOW_CELL_GAPX),
-                                SEED_FLOW_FOOT_Y, SEED_FLOW_CELL_W, SEED_FLOW_FOOT_H};
+            /* EXIT on the left, IMPORT taking the rest of the row. */
+            const int ix = SEED_FLOW_CELL_X0 + SEED_FLOW_EXIT_W + SEED_FLOW_CELL_GAPX;
+            if (key == SEED_FLOW_KEY_EXIT)
+                *r = (SeedKeysRect){SEED_FLOW_CELL_X0, SEED_FLOW_FOOT_Y, SEED_FLOW_EXIT_W, SEED_FLOW_FOOT_H};
+            else
+                *r = (SeedKeysRect){ix, SEED_FLOW_FOOT_Y, TOUCH_PANEL_W - SEED_FLOW_CELL_X0 - ix, SEED_FLOW_FOOT_H};
             return true;
         }
         if (key >= SEED_FLOW_KEY_CELL0 && key < SEED_FLOW_KEY_CELL0 + f->count) {
-            const int i = key - SEED_FLOW_KEY_CELL0, row = i / 2 - f->review_top, col = i % 2;
+            const int i = key - SEED_FLOW_KEY_CELL0, row = i / SEED_FLOW_COLS - f->review_top, col = i % SEED_FLOW_COLS;
             if (row < 0 || row >= SEED_FLOW_ROWS_SHOWN) return false;
             *r = (SeedKeysRect){SEED_FLOW_CELL_X0 + col * (SEED_FLOW_CELL_W + SEED_FLOW_CELL_GAPX),
                                 SEED_FLOW_CELL_Y0 + row * (SEED_FLOW_CELL_H + SEED_FLOW_CELL_GAPY),

@@ -19,7 +19,7 @@
  * or logs it, and pin_pad_wipe() zeroes it with the digits.
  *
  * ---------------------------------------------------------------------------
- * Layout (480x320, landscape)
+ * Layout (480x320, landscape; the portrait one is beside the geometry)
  *
  *   +----------------------+  +------+ +------+ +------+
  *   | Enter PIN            |  |  d0  | |  d1  | |  d2  |
@@ -46,6 +46,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "touch-panel.h"
+
 /* The same limits as pin.h (PIN_MIN_LENGTH / PIN_MAX_LENGTH); ui.c and the
  * suite check they agree. */
 #define PIN_PAD_MAX_LEN   8
@@ -57,15 +59,54 @@
 #define PIN_PAD_KEY_CANCEL 12      /* under the left panel */
 
 /* Geometry, panel pixels. */
-#define PIN_PAD_PANEL_W  480
-#define PIN_PAD_PANEL_H  320
+#define PIN_PAD_PANEL_W  TOUCH_PANEL_W
+#define PIN_PAD_PANEL_H  TOUCH_PANEL_H
+#if TOUCH_PANEL_SMALL
+/*
+ * Portrait (240x284), the narrow board's pad:
+ *
+ *   Enter PIN       [ CANCEL ]
+ *        o o o o o o o o
+ *   Tries: 3
+ *   +------+ +------+ +------+
+ *   |  d0  | |  d1  | |  d2  |      68 x 39 px keys, 8 px apart across,
+ *   ...                            6 down; the grid ends 8 px above the
+ *   | DEL  | |  d9  | |  OK  |      bottom edge, clear of its rounded corners
+ *   +------+ +------+ +------+
+ */
+#define PIN_PAD_KEY_W    68
+#define PIN_PAD_KEY_H    39
+#define PIN_PAD_GAP_X    8
+#define PIN_PAD_GAP_Y    6
+#define PIN_PAD_GRID_X   10        /* 10 + 3*68 + 2*8 = 230 */
+#define PIN_PAD_GRID_Y   102       /* 102 + 4*39 + 3*6 = 276 */
+#define PIN_PAD_CANCEL_X (PIN_PAD_PANEL_W - 92)
+#define PIN_PAD_CANCEL_Y 8
+#define PIN_PAD_CANCEL_W 84
+#define PIN_PAD_CANCEL_H 36
+#define PIN_PAD_LEFT_X   14        /* the title, left of CANCEL; the status */
+#define PIN_PAD_LEFT_W   (PIN_PAD_CANCEL_X - PIN_PAD_LEFT_X - 4)
+#define PIN_PAD_TITLE_Y  14
+#define PIN_PAD_DOTS_Y   60        /* the dots' centre line */
+#define PIN_PAD_STATUS_Y 72
+#else
 #define PIN_PAD_KEY_W    80
 #define PIN_PAD_KEY_H    64
-#define PIN_PAD_GAP      12
+#define PIN_PAD_GAP_X    12
+#define PIN_PAD_GAP_Y    12
 #define PIN_PAD_GRID_X   208       /* 208 + 3*80 + 2*12 = 472 */
 #define PIN_PAD_GRID_Y   10        /* 10 + 4*64 + 3*12 = 302 */
 #define PIN_PAD_LEFT_X   8         /* the left panel: title, dots, status */
 #define PIN_PAD_LEFT_W   188
+/* CANCEL fills the left panel's bottom, level with DEL and OK. */
+#define PIN_PAD_CANCEL_X PIN_PAD_LEFT_X
+#define PIN_PAD_CANCEL_Y (PIN_PAD_GRID_Y + 3 * (PIN_PAD_KEY_H + PIN_PAD_GAP_Y))
+#define PIN_PAD_CANCEL_W PIN_PAD_LEFT_W
+#define PIN_PAD_CANCEL_H PIN_PAD_KEY_H
+#define PIN_PAD_TITLE_Y  14
+#define PIN_PAD_DOTS_Y   100
+#define PIN_PAD_STATUS_Y 140
+#endif
 
 /** Fill `buf` with `len` random bytes (random_buffer()'s shape). */
 typedef void (*PinPadRng)(uint8_t *buf, size_t len);

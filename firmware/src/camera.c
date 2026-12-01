@@ -46,6 +46,7 @@ bool camera_preview_true_exposure(void) { return preview_true; }
 #include <string.h>
 
 #include "esp_camera.h"
+#include "esp_cache.h"
 #include "esp_camera_af.h"
 
 #ifdef CONFIG_CAMERA_AF_SUPPORT
@@ -450,7 +451,33 @@ static uint32_t stat_located;
  * on this sensor it showed a mirror image; the driver's bits do not map onto
  * the optics the way the names suggest. Change it only against the bench.
  */
-static uint8_t orientation = 2;
+#ifndef BOARD_CAM_ORIENTATION
+#  define BOARD_CAM_ORIENTATION 2
+#endif
+static uint8_t orientation = BOARD_CAM_ORIENTATION;
+
+/* The GC2145 (the AI Camera) takes its mirror and flip bits (register 0x17)
+   on the bench without any effect: the register still read 0x14 after
+   every change. There the orientation is applied to each frame in place
+   instead, before the preview, the decoder or the stream see it. */
+static bool soft_orientation;
+
+static void orient_in_place(uint8_t *px, int w, int h, uint8_t mode)
+{
+    if (mode & 1) {   /* mirror: reverse every row */
+        for (int y = 0; y < h; y++) {
+            uint8_t *a = px + (size_t)y * w, *b = a + w - 1;
+            while (a < b) { const uint8_t t = *a; *a++ = *b; *b-- = t; }
+        }
+    }
+    if (mode & 2) {   /* flip: swap rows top to bottom */
+        uint8_t row[FRAME_W];
+        for (int y = 0; y < h / 2 && w <= FRAME_W; y++) {
+            uint8_t *a = px + (size_t)y * w, *b = px + (size_t)(h - 1 - y) * w;
+            memcpy(row, a, w); memcpy(a, b, w); memcpy(b, row, w);
+        }
+    }
+}
 
 /* -4 by default, stepped from the scan screen. -5 read fastest against a
    phone at half brightness, but at -5 the view went black within seconds
@@ -537,7 +564,8 @@ static void autoexp_apply(const AutoExpApply *ap)
     if (sensor->set_ae_level != NULL) {
         sensor->set_ae_level(sensor, sensor_ae_level(ap->bias));
     }
-    if (sensor->set_reg == NULL) {
+    /* OV5640 registers (see camera_start()). */
+    if (sensor->set_reg == NULL || sensor->id.PID != OV5640_PID) {
         return;
     }
     if (CAMERA_SHUTTER_CAP_LINES > 0) {
@@ -688,6 +716,11 @@ static void emit_frame(const uint8_t *buf, unsigned w, unsigned x0, unsigned y0,
  */
 static bool sccb_recover(void)
 {
+#if PIN_CAM_SIOD < 0
+    /* SCCB on a shared bus (BOARD_CAM_SCCB_PORT): its owner keeps it sane,
+       and these pins are not the camera's to wiggle. */
+    return true;
+#endif
     const gpio_num_t sda = PIN_CAM_SIOD, scl = PIN_CAM_SIOC;
     const gpio_config_t io = {
         .pin_bit_mask = (1ULL << sda) | (1ULL << scl),
@@ -731,8 +764,8 @@ static void sensor_exposure(unsigned *lines, unsigned *gain_x10)
     *lines = 0;
     *gain_x10 = 0;
     sensor_t *sensor = esp_camera_sensor_get();
-    if (sensor == NULL || sensor->get_reg == NULL) {
-        return;
+    if (sensor == NULL || sensor->get_reg == NULL || sensor->id.PID != OV5640_PID) {
+        return;   /* OV5640 registers: "exp 0 lines gain 0.0x" elsewhere */
     }
     const int e0 = sensor->get_reg(sensor, 0x3500, 0xFF);
     const int e1 = sensor->get_reg(sensor, 0x3501, 0xFF);
@@ -797,6 +830,11 @@ static void timing_log_maybe(const uint8_t *frame)
 #ifndef BOARD_VIEWFINDER_ROTATE
 #define BOARD_VIEWFINDER_ROTATE 0
 #endif
+/* The sensor clock: 20 MHz, or the board's (the AI Camera runs its OV5640
+   at 10, as Elecrow's own firmware does). */
+#ifndef BOARD_CAM_XCLK_HZ
+#define BOARD_CAM_XCLK_HZ 20000000
+#endif
 
 bool camera_start(void)
 {
@@ -817,6 +855,11 @@ bool camera_start(void)
         .pin_xclk       = PIN_CAM_XCLK,
         .pin_sccb_sda   = PIN_CAM_SIOD,
         .pin_sccb_scl   = PIN_CAM_SIOC,
+#ifdef BOARD_CAM_SCCB_PORT
+        /* With SIOD/SIOC at -1: join the bus the board already runs
+           (esp32-camera's sccb-ng, i2c_master_get_bus_handle()). */
+        .sccb_i2c_port  = BOARD_CAM_SCCB_PORT,
+#endif
         .pin_d7         = PIN_CAM_D7,
         .pin_d6         = PIN_CAM_D6,
         .pin_d5         = PIN_CAM_D5,
@@ -829,7 +872,7 @@ bool camera_start(void)
         .pin_href       = PIN_CAM_HREF,
         .pin_pclk       = PIN_CAM_PCLK,
 
-        .xclk_freq_hz   = 20000000,
+        .xclk_freq_hz   = BOARD_CAM_XCLK_HZ,
         .ledc_timer     = LEDC_TIMER_0,
         .ledc_channel   = LEDC_CHANNEL_0,
 
@@ -872,8 +915,27 @@ bool camera_start(void)
      * one on is a mirror. If the module is physically mounted upside down the
      * picture will be too, and that costs nothing.
      */
-    camera_set_orientation(orientation);
     sensor_t *sensor = esp_camera_sensor_get();
+    soft_orientation = sensor != NULL && sensor->id.PID == GC2145_PID;
+    camera_set_orientation(orientation);
+    /*
+     * The GC2145 (the AI Camera's sensor, though sold as an OV5640 board):
+     * its driver refuses GRAYSCALE and leaves the sensor in RGB565, so the
+     * byte the capture keeps per pixel was half a colour, not brightness.
+     * Its YUV422 is Y Cb Y Cr, Y first: the byte GRAYSCALE keeps.
+     */
+    if (sensor != NULL && sensor->id.PID == GC2145_PID && sensor->set_pixformat != NULL) {
+        if (sensor->set_pixformat(sensor, PIXFORMAT_YUV422) != 0) {
+            ESP_LOGW(TAG, "GC2145: YUV422 refused; the picture will be wrong");
+        }
+        /* Every frame is labelled with this (esp_camera.c), and the capture
+           still keeps one byte a pixel, the Y: grayscale is what arrives. */
+        sensor->pixformat = PIXFORMAT_GRAYSCALE;
+    }
+    /* Raw register tuning below is the OV5640's register map. Another
+       sensor's driver may truncate the 16-bit addresses (the GC2145's
+       writes 0x3C01 to 0x01, 0x5688 to 0x88): only on an OV5640. */
+    const bool ov5640 = sensor != NULL && sensor->id.PID == OV5640_PID;
     if (sensor != NULL) {
         /*
          * Expose for the screen, not for the room.
@@ -917,14 +979,14 @@ bool camera_start(void)
          * 1.0x on a dim screen and "exp" falls; try 8 with
          * -DCAMERA_GAIN_CEILING_X=8 for dim phones.
          */
-        if (sensor->set_reg != NULL) {
+        if (ov5640 && sensor->set_reg != NULL) {
             sensor->set_reg(sensor, 0x3A18, 0x3FF,
                             camera_tune_gain_ceiling_reg(CAMERA_GAIN_CEILING_X));
         }
         /* Banding at the local mains frequency, not the driver's fixed
            50 Hz. Measure: a printed code under room LED light shows no
            rolling dark bands in the PC stream. */
-        if (sensor->set_reg != NULL) {
+        if (ov5640 && sensor->set_reg != NULL) {
             sensor->set_reg(sensor, 0x3C01, CAMERA_TUNE_BAND_3C01_MASK,
                             camera_tune_band_3c01(CAMERA_MAINS_HZ));
             sensor->set_reg(sensor, 0x3C00, CAMERA_TUNE_BAND_3C00_MASK,
@@ -933,13 +995,13 @@ bool camera_start(void)
         /* Cap the shutter, both banding variants, and weight the metering
            to the middle of the view. Exposure stays automatic: no manual
            value that could stretch a frame (see above). */
-        if (sensor->set_reg != NULL && CAMERA_SHUTTER_CAP_LINES > 0) {
+        if (ov5640 && sensor->set_reg != NULL && CAMERA_SHUTTER_CAP_LINES > 0) {
             const uint16_t cap = camera_tune_shutter_cap(CAMERA_SHUTTER_CAP_LINES,
                                                          CAMERA_DRIVER_VTS);
             sensor->set_reg(sensor, 0x3A02, 0xFFFF, cap);
             sensor->set_reg(sensor, 0x3A14, 0x0FFF, cap);
         }
-        if (sensor->set_reg != NULL && CAMERA_AEC_CENTRE) {
+        if (ov5640 && sensor->set_reg != NULL && CAMERA_AEC_CENTRE) {
             uint8_t w[8];
             camera_tune_aec_pack(CAMERA_TUNE_AEC_CENTRE, w);
             for (int i = 0; i < 8; i++) {
@@ -989,7 +1051,9 @@ bool camera_start(void)
     /* The Scan screen opens at the zoom last chosen (2x after power-up). A
        sensor that refuses the window stays at the full field. */
     zoom_level = 0;
-    if (zoom_wanted > 0 && zoom_wanted < CAMERA_ZOOM_COUNT && apply_zoom(zoom_wanted)) {
+    const bool own_window = sensor != NULL && sensor->id.PID == GC2145_PID;   /* level 0 too */
+    if ((zoom_wanted > 0 || own_window) && zoom_wanted < CAMERA_ZOOM_COUNT &&
+        apply_zoom(zoom_wanted)) {
         zoom_level = zoom_wanted;
     }
 
@@ -1134,8 +1198,24 @@ static bool process_frame(char *out, size_t out_size, size_t *out_len)
 
     bool got = false;
 
+    if (fb->format == PIXFORMAT_GRAYSCALE && fb->width == FRAME_W && fb->height == FRAME_H &&
+        fb->len == (size_t)FRAME_W * FRAME_H * 2) {
+        uint8_t *px = fb->buf;
+        for (size_t i = 0; i < (size_t)FRAME_W * FRAME_H; i++) {
+            px[i] = px[2 * i];
+        }
+        fb->len = (size_t)FRAME_W * FRAME_H;
+    }
+
     if (fb->format == PIXFORMAT_GRAYSCALE &&
         fb->width == FRAME_W && fb->height == FRAME_H) {
+        if (soft_orientation && orientation != 0) {
+            orient_in_place(fb->buf, FRAME_W, FRAME_H, orientation);
+            /* Back to PSRAM now: the buffer is DMA's again once returned,
+               and a dirty line evicted then would tear the next frame. */
+            esp_cache_msync(fb->buf, (size_t)FRAME_W * FRAME_H,
+                            ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
+        }
 
         if (streaming) {
             static int64_t last_stream_us;
@@ -1441,7 +1521,7 @@ void camera_set_orientation(uint8_t mode)
 {
     orientation = (uint8_t)(mode & 0x03);
     sensor_t *sensor = esp_camera_sensor_get();
-    if (sensor == NULL) {
+    if (sensor == NULL || soft_orientation) {
         return;
     }
     if (sensor->set_hmirror != NULL) {
@@ -1504,9 +1584,54 @@ uint16_t camera_frame_width(void) { return FRAME_W; }
  * (set_image_options()), so the orientation survives. A frame or two around
  * the switch may be mixed; quirc simply misses them.
  */
+/*
+ * The GC2145 (the AI Camera's sensor) has no set_res_raw(). Its driver sets
+ * QVGA as a window it subsamples (gc2145.c, set_framesize()): the same two
+ * steps here, with the window a third, two thirds or all of 960x720 so the
+ * levels are 1x, 2x and 3x of one field. The subsample register values are
+ * the driver's own table rows for 1/3, 2/3 and 1/1.
+ */
+static bool gc2145_zoom(sensor_t *sensor, uint8_t level)
+{
+    /* Whole-number subsampling only: the 2/3 row (0x33 with 0x9c/0xa0
+       tweaks) gave torn, broken frames on the bench, while 1/3 decoded. */
+    static const struct { uint16_t w, h; uint8_t r99, r9c, ra0; } Z[CAMERA_ZOOM_COUNT] = {
+        {960, 720, 0x33, 0x00, 0x00},   /* 1/3 */
+        {640, 480, 0x22, 0x00, 0x00},   /* 1/2, the driver's own QVGA */
+        {320, 240, 0x11, 0x00, 0x00},   /* 1/1 */
+    };
+    const uint8_t l = level < CAMERA_ZOOM_COUNT ? level : 0;
+    const uint16_t row = (1200 - Z[l].h) / 2, col = (1600 - Z[l].w) / 2;
+    const uint8_t regs[][2] = {
+        {0xfe, 0x00},
+        {0x90, 0x01},                                     /* crop on */
+        {0x09, row >> 8}, {0x0a, row & 0xff},
+        {0x0b, col >> 8}, {0x0c, col & 0xff},
+        {0x0d, (Z[l].h + 8) >> 8}, {0x0e, (Z[l].h + 8) & 0xff},
+        {0x0f, (Z[l].w + 16) >> 8}, {0x10, (Z[l].w + 16) & 0xff},
+        {0x99, Z[l].r99}, {0x9b, 0}, {0x9c, Z[l].r9c}, {0x9d, 0}, {0x9e, 0},
+        {0x9f, 0}, {0xa0, Z[l].ra0}, {0xa1, 0}, {0xa2, 0},
+        {0x95, 0}, {0x96, 240}, {0x97, 320 >> 8}, {0x98, 320 & 0xff},
+    };
+    int err = 0;
+    for (size_t i = 0; i < sizeof regs / sizeof regs[0]; i++) {
+        err |= sensor->set_reg(sensor, regs[i][0], 0xFF, regs[i][1]);
+    }
+    ESP_LOGI(TAG, "zoom level %u (GC2145): window %ux%u -> %s", l, Z[l].w,
+             Z[l].h, err ? "FAILED" : "ok");
+    return err == 0;
+}
+
 static bool apply_zoom(uint8_t level)
 {
     sensor_t *sensor = esp_camera_sensor_get();
+    if (sensor != NULL && sensor->id.PID == GC2145_PID && sensor->set_reg != NULL &&
+        FRAME_W == 320) {
+        /* Only the widest window: every narrower one (2/3, 1/2, 1/1
+           subsampling) gave broken frames on the bench, while this one
+           decoded and signed. ZOOM stays at 1x here until a software zoom. */
+        return level == 0 && gc2145_zoom(sensor, 0);
+    }
     if (sensor == NULL || sensor->set_res_raw == NULL || FRAME_W != 320) {
         return level == 0;
     }
@@ -1540,7 +1665,15 @@ bool camera_next_zoom(void)
 }
 
 uint8_t camera_zoom(void) { return zoom_level; }
-const char *camera_zoom_label(void) { return camera_tune_zoom(zoom_level)->label; }
+const char *camera_zoom_label(void)
+{
+    /* The GC2145's levels (gc2145_zoom()) are 960, 640 and 320 wide. */
+    static const char *const GC2145_LABELS[CAMERA_ZOOM_COUNT] = {"1x", "1.5x", "3x"};
+    if (soft_orientation && zoom_level < CAMERA_ZOOM_COUNT) {
+        return GC2145_LABELS[zoom_level];
+    }
+    return camera_tune_zoom(zoom_level)->label;
+}
 
 
 

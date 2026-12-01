@@ -6,8 +6,9 @@
 bool scan_keys_rect(int key, ScanKeysRect *out)
 {
     if (key < 0 || key >= SCAN_KEYS_COUNT || out == NULL) return false;
-    out->x = SCAN_KEY_X;
-    out->y = SCAN_KEY_Y0 + key * (SCAN_KEY_H + SCAN_KEY_GAP);
+    const int col = key % SCAN_KEY_COLS, row = key / SCAN_KEY_COLS;
+    out->x = SCAN_KEY_X + col * (SCAN_KEY_W + SCAN_KEY_GAPX);
+    out->y = SCAN_KEY_Y0 + row * (SCAN_KEY_H + SCAN_KEY_GAP);
     out->w = SCAN_KEY_W;
     out->h = SCAN_KEY_H;
     return true;
@@ -15,6 +16,16 @@ bool scan_keys_rect(int key, ScanKeysRect *out)
 
 int scan_keys_hit(int x, int y)
 {
+#if SCAN_KEY_COLS > 1
+    /* The grid under the picture, with half a gap of slack above it; the
+       halves of the panel are the columns, so a gap goes to a neighbour. */
+    if (x < 0 || x >= SCAN_KEYS_W || y >= SCAN_KEYS_H || y < SCAN_KEY_Y0 - SCAN_KEY_GAP / 2) return -1;
+    const int rows = (SCAN_KEYS_COUNT + SCAN_KEY_COLS - 1) / SCAN_KEY_COLS;
+    int row = (y - SCAN_KEY_Y0 + SCAN_KEY_GAP / 2) / (SCAN_KEY_H + SCAN_KEY_GAP);
+    if (row >= rows) row = rows - 1;
+    const int key = row * SCAN_KEY_COLS + (x < SCAN_KEYS_W / 2 ? 0 : 1);
+    return key < SCAN_KEYS_COUNT ? key : -1;
+#else
     /* The column, with half a gap of slack on its sides. */
     if (x < SCAN_KEY_X - SCAN_KEY_GAP / 2 || x >= SCAN_KEYS_W) return -1;
     const int pitch = SCAN_KEY_H + SCAN_KEY_GAP;
@@ -24,6 +35,7 @@ int scan_keys_hit(int x, int y)
     const int key = rel / pitch;
     if (key >= SCAN_KEYS_COUNT) return y < SCAN_KEYS_H ? SCAN_KEYS_COUNT - 1 : -1;
     return key;
+#endif
 }
 
 uint8_t scan_keys_rotated(uint8_t orientation) { return (uint8_t)((orientation ^ 3u) & 3u); }

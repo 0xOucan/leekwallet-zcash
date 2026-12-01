@@ -103,6 +103,11 @@ typedef struct {
  *  margin, (width - height) / 2, or a quarter of the width on a square one. */
 int touch_ui_qr_bar(int width, int height);
 
+/** On a portrait panel (taller than wide) the code is a square at the top
+ *  and the buttons are in the strip under it, this tall: height - width.
+ *  0 on a landscape or square panel, where they go beside it. */
+int touch_ui_qr_strip(int width, int height);
+
 /**
  * The QR button at (x, y): BUTTON_CANCEL, BUTTON_ACCEPT, BUTTON_UP,
  * BUTTON_DOWN, or BUTTON_NONE on the code itself or where `s->qr` has no

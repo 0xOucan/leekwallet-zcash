@@ -803,3 +803,15 @@ TESTS += test_seed_flow
 all: $(BUILD)/test_seed_flow
 $(BUILD)/test_seed_flow: test_seed_flow.c host_stubs.c ../src/seed-flow.c ../src/seed-flow.h ../src/seed-keys.c ../src/seed-keys.h ../src/touch-ui.h $(CRYPTO_SRC) | $(BUILD)
 	$(CC) $(CFLAGS) $(TOUCH_WIDGET_FLAGS) -o $@ $(filter %.c,$^)
+
+# The same three on a narrow portrait panel (touch-panel.h): the AI
+# Camera's 240x284 layouts.
+SMALL_PANEL := -DLEEK_PANEL_W=240 -DLEEK_PANEL_H=284
+TESTS += test_pin_pad_small test_seed_keys_small test_seed_flow_small
+all: $(BUILD)/test_pin_pad_small $(BUILD)/test_seed_keys_small $(BUILD)/test_seed_flow_small
+$(BUILD)/test_pin_pad_small: test_pin_pad.c ../src/pin-pad.c ../src/pin-pad.h $(CRYPTO)/memzero.c | $(BUILD)
+	$(CC) $(CFLAGS) $(TOUCH_WIDGET_FLAGS) $(SMALL_PANEL) -o $@ $(filter %.c,$^)
+$(BUILD)/test_seed_keys_small: test_seed_keys.c ../src/seed-keys.c ../src/seed-keys.h $(CRYPTO)/bip39_english.c $(CRYPTO)/memzero.c | $(BUILD)
+	$(CC) $(CFLAGS) $(TOUCH_WIDGET_FLAGS) $(SMALL_PANEL) -o $@ $(filter %.c,$^)
+$(BUILD)/test_seed_flow_small: test_seed_flow.c host_stubs.c ../src/seed-flow.c ../src/seed-flow.h ../src/seed-keys.c ../src/seed-keys.h ../src/touch-ui.h $(CRYPTO_SRC) | $(BUILD)
+	$(CC) $(CFLAGS) $(TOUCH_WIDGET_FLAGS) $(SMALL_PANEL) -o $@ $(filter %.c,$^)

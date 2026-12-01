@@ -70,9 +70,28 @@ pub const ESPRESSIF_VID: u16 = 0x303A;
 pub const RASPBERRY_PI_VID: u16 = 0x2E8A;
 pub const LEEK_RP2350_PID: u16 = 0x0009;
 
+/// The ELECROW AI Camera (firmware/ports/aicam): its one USB-C port is a
+/// CH340K USB-to-serial chip on the ESP32-S3's UART0. The IDs are WCH's, on
+/// countless other boards and cables: a rank again, never an identity.
+pub const WCH_VID: u16 = 0x1A86;
+pub const CH340_PID: u16 = 0x7522;
+
 /// Whether a USB serial port with these IDs is worth offering first.
 pub fn likely_board(vid: u16, pid: Option<u16>) -> bool {
-    vid == ESPRESSIF_VID || (vid == RASPBERRY_PI_VID && pid == Some(LEEK_RP2350_PID))
+    vid == ESPRESSIF_VID
+        || (vid == RASPBERRY_PI_VID && pid == Some(LEEK_RP2350_PID))
+        || (vid == WCH_VID && pid == Some(CH340_PID))
+}
+
+/// Whether DTR and RTS must stay as the OS raised them on open.
+///
+/// A USB-to-serial chip drives the ESP32's EN and IO0 through the usual two
+/// transistors: RTS without DTR holds EN low, so the chip stays in reset for
+/// as long as the port is open (measured on the AI Camera, 2026-11-30), and
+/// DTR without RTS holds IO0 low, which that board reads as its Back key.
+/// Both raised, as Linux, macOS and Windows open a port, is neither.
+pub fn keep_modem_lines(vid: u16, pid: Option<u16>) -> bool {
+    vid == WCH_VID && pid == Some(CH340_PID)
 }
 
 /// One attached device, as far as a chooser needs to know it.
@@ -101,5 +120,15 @@ mod likely_board_tests {
         assert!(!likely_board(0x2E8A, Some(0x000A)));
         assert!(!likely_board(0x2E8A, None));
         assert!(!likely_board(0x10C4, Some(0xEA60)));
+        assert!(likely_board(0x1A86, Some(0x7522)));
+        assert!(!likely_board(0x1A86, Some(0x7523)));
+    }
+
+    #[test]
+    fn modem_lines_kept_only_on_the_ch340() {
+        assert!(keep_modem_lines(0x1A86, Some(0x7522)));
+        assert!(!keep_modem_lines(0x303A, Some(0x1001)));
+        assert!(!keep_modem_lines(0x2E8A, Some(0x0009)));
+        assert!(!keep_modem_lines(0x1A86, None));
     }
 }

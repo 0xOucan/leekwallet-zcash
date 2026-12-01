@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use crate::error::TransportError;
 use crate::wire::{encode_frame, FrameDecoder};
-use crate::{likely_board, PortInfo};
+use crate::{keep_modem_lines, likely_board, PortInfo};
 
 /// USB serial ports only.
 ///
@@ -40,6 +40,14 @@ pub fn list_ports() -> Result<Vec<PortInfo>, TransportError> {
     Ok(out)
 }
 
+/// The USB IDs of the port at `path`, if it is a USB one the OS lists.
+fn usb_ids(path: &str) -> Option<(u16, u16)> {
+    serialport::available_ports().ok()?.into_iter().find_map(|p| match p.port_type {
+        serialport::SerialPortType::UsbPort(usb) if p.port_name == path => Some((usb.vid, usb.pid)),
+        _ => None,
+    })
+}
+
 pub struct SerialTransport {
     port: Box<dyn serialport::SerialPort>,
     decoder: FrameDecoder,
@@ -51,8 +59,10 @@ impl SerialTransport {
             .timeout(Duration::from_millis(100))
             // No DTR/RTS toggling: on the ESP32-S3's USB-Serial-JTAG that
             // resets the chip, which would reboot the device every time the
-            // app connected.
-            .dtr_on_open(false)
+            // app connected. Behind a USB-to-serial chip (the AI Camera's
+            // CH340K) the opposite: DTR stays raised with RTS, because RTS
+            // alone holds the chip in reset (keep_modem_lines).
+            .dtr_on_open(usb_ids(path).is_some_and(|(vid, pid)| keep_modem_lines(vid, Some(pid))))
             .open()?;
 
         /* Let the port settle, then drop whatever the device had queued.

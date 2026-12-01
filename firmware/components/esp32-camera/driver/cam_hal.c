@@ -110,6 +110,22 @@ static inline void cam_drop_psram_cache(void *addr, size_t len)
                     ESP_CACHE_MSYNC_FLAG_DIR_M2C | ESP_CACHE_MSYNC_FLAG_INVALIDATE);
 }
 
+/*
+ * Write back CPU data cache lines over a PSRAM region the CPU has just
+ * written (LeekWallet). A frame buffer is DMA's again once returned; a dirty
+ * line evicted later would land on top of the next frame.
+ */
+static inline void cam_flush_psram_cache(void *addr, size_t len)
+{
+    size_t line = dcache_line_size();
+    if (line == 0) {
+        line = 32;
+    }
+    uintptr_t start = (uintptr_t)addr & ~(line - 1);
+    size_t sync_len = (len + ((uintptr_t)addr - start) + line - 1) & ~(line - 1);
+    esp_cache_msync((void *)start, sync_len, ESP_CACHE_MSYNC_FLAG_DIR_C2M);
+}
+
 /* Throttle repeated warnings printed from tight loops / ISRs.
  *
  * counter – static DRAM/IRAM uint16_t you pass in
@@ -776,8 +792,14 @@ skip_eoi_check:
             continue; /* wait for another frame */
         } else if (cam_obj->psram_mode &&
                    cam_obj->in_bytes_per_pixel != cam_obj->fb_bytes_per_pixel) {
-            /* currently used only for YUV to GRAYSCALE */
+            /* currently used only for YUV to GRAYSCALE.
+             * LeekWallet: upstream converted before dropping the cache, so it
+             * read stale lines of an older frame, and the invalidate below then
+             * discarded part of what it wrote (the GC2145's striped, torn
+             * gray frames). Fresh data in, converted data out to PSRAM. */
+            cam_drop_psram_cache(dma_buffer->buf, dma_buffer->len);
             dma_buffer->len = ll_cam_memcpy(cam_obj, dma_buffer->buf, dma_buffer->buf, dma_buffer->len);
+            cam_flush_psram_cache(dma_buffer->buf, dma_buffer->len);
         }
 
         if (cam_obj->psram_mode) {

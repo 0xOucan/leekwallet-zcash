@@ -36,6 +36,8 @@ sdkconfig.esp32s3
 sdkconfig.esp32s3-*
 sdkconfig.esp32s3cam
 sdkconfig.esp32s3cam-*
+sdkconfig.esp32s3t35
+sdkconfig.aicam
 
 # Agent worktrees. These are full checkouts of this repo on other branches;
 # committing one would nest the repository inside itself.
@@ -85,3 +87,6 @@ research/qr-spike/bench
 
 # Python bytecode from scripts/board-model.py
 __pycache__/
+
+# The ESP32-P4 board builds with idf.py (ports/esp32p4t/README.md)
+build-p4/

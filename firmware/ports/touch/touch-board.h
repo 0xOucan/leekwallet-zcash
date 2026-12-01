@@ -1,5 +1,7 @@
 /**
- * The RP2350 touch board's input, as ui.c sees it (touch-board.c).
+ * A touch board's input, as ui.c sees it (touch-board.c): the RP2350 and
+ * ESP32-S3 touch boards share it, each with its own panel, touch and camera
+ * drivers underneath.
  *
  * button.h is implemented here: the queue ui_task() reads, and
  * button_is_pressed(BUTTON_CANCEL), which is touch_ui_cancel_held() (the
@@ -32,6 +34,25 @@ void touch_board_service(void);
 bool touch_board_probe(void);
 /** A finger on the glass right now (boot screen only: before button_init). */
 bool touch_board_touched(void);
+
+/** The board's physical Back key, held now. Weak (none) unless the board
+ *  defines it; read every few touch polls from the touch task. A press is
+ *  Back on a list and Cancel elsewhere, and holding it on the main menu
+ *  locks, as holding the padlock does. */
+bool touch_board_back_key(void);
+
+/*
+ * Supplied by the board (ports/<board>/...):
+ *   touch_board_camera_orientation() - the camera.h orientation codes decode
+ *     at on this board, which MIRROR and the preview are measured from.
+ * Supplied here, for the board's camera driver:
+ *   touch_board_bus_lock()/_unlock() - around a transfer on the shared I2C
+ *     bus the touch panel is polled on (recursive).
+ */
+#include <stdint.h>
+uint8_t touch_board_camera_orientation(void);
+void touch_board_bus_lock(void);
+void touch_board_bus_unlock(void);
 void touch_board_flush(bool overlay);
 
 #endif

@@ -21,6 +21,7 @@
 #include "scan-keys.h"
 #include "touch-list.h"
 #include "seed-flow.h"
+#include "seed-keys.h"
 #include "st7796.h"
 
 extern uint16_t fake_st7796_fb[ST7796_HEIGHT][ST7796_WIDTH];
@@ -204,6 +205,16 @@ int main(int argc, char **argv)
     save("08-sign-holding");
     oled_st7796_set_hold(TOUCH_HOLD_NONE, 0);
 
+    /* The lock screen mid-hold, as ui.c draws it: the big padlock. */
+    oled_clear();
+    oled_draw_string_centered(0, "Lock device");
+    oled_draw_string_centered(2, "Keep holding");
+    oled_draw_string_centered(4, "[######      ]");
+    oled_set_lock_hold(500);
+    oled_draw_string_centered(6, "Let go to cancel");
+    oled_flush();
+    save("08b-lock-hold");
+
     signed_screen();
     save("09-signed");
     about();
@@ -226,6 +237,30 @@ int main(int argc, char **argv)
     seed_flow_begin(&seed);
     oled_st7796_draw_seed_flow(&seed, -1, 0, ST7796_HEIGHT);
     save("12-seed-count");
+
+    /* The seed keyboard with "ab" typed: letters dimmed past it, the words
+       that start with it offered. */
+    SeedKeys sk;
+    seed_keys_reset(&sk);
+    int word = -1;
+    seed_keys_press(&sk, SEED_KEY_LETTER('a'), &word);
+    seed_keys_press(&sk, SEED_KEY_LETTER('b'), &word);
+    seed_keys_press(&sk, SEED_KEY_LETTER('o'), &word);
+    oled_st7796_draw_seed_keys(&sk, "Word 3 of 12", -1, 0, ST7796_HEIGHT);
+    save("12b-seed-keys");
+    seed_keys_wipe(&sk);
+
+    /* The review: twelve words (not a real seed: made-up indices), the
+       checksum taken as good, IMPORT half held. */
+    seed_flow_begin(&seed);
+    seed.phase = SEED_FLOW_REVIEW;
+    seed.count = 12;
+    for (int i = 0; i < 12; i++) seed.words[i] = (uint16_t)(i * 157 + 3);
+    seed.checksum_ok = true;
+    seed.recheck[4] = true;
+    oled_st7796_draw_seed_flow(&seed, 500, 0, ST7796_HEIGHT);
+    save("12c-seed-review");
+    seed_flow_wipe(&seed);
 
     /* The Scan screen: a made-up picture (a gradient with a code-like
        block), the two lines ui.c puts on rows 7 and 6, the buttons. */
@@ -250,16 +285,19 @@ int main(int argc, char **argv)
     check(oled_st7796_draw_scan(&sv) == ESP_OK, "scan screen drawn");
     save("13-scan");
 
-    /* A frame's redraw touches the picture and the lines, never a button. */
-    static uint16_t keys_before[ST7796_HEIGHT][ST7796_WIDTH - SCAN_KEY_X];
-    for (int y = 0; y < ST7796_HEIGHT; y++)
-        memcpy(keys_before[y], &fake_st7796_fb[y][SCAN_KEY_X], sizeof keys_before[y]);
+    /* A frame's redraw touches the picture and the lines, never a button:
+       the column right of SCAN_KEY_X on 480 px, the rows from SCAN_KEY_Y0
+       down on a portrait panel. */
+    static uint16_t keys_before[ST7796_HEIGHT][ST7796_WIDTH];
+    memcpy(keys_before, fake_st7796_fb, sizeof keys_before);
     for (size_t i = 0; i < sizeof gray; i++) gray[i] = (uint8_t)(255 - gray[i]);
     check(oled_st7796_draw_scan_live() == ESP_OK, "scan live frame drawn");
     bool keys_same = true;
     for (int y = 0; y < ST7796_HEIGHT; y++)
-        if (memcmp(keys_before[y], &fake_st7796_fb[y][SCAN_KEY_X], sizeof keys_before[y]) != 0)
-            keys_same = false;
+        for (int x = 0; x < ST7796_WIDTH; x++) {
+            const bool key_area = SCAN_KEY_COLS > 1 ? y >= SCAN_KEY_Y0 - SCAN_KEY_GAP / 2 : x >= SCAN_KEY_X;
+            if (key_area && keys_before[y][x] != fake_st7796_fb[y][x]) keys_same = false;
+        }
     check(keys_same, "a live frame leaves the buttons alone");
     check(fake_st7796_fb[SCAN_VIEW_Y + 5][SCAN_VIEW_X + 5] !=
               fake_st7796_fb[SCAN_VIEW_Y + 5][SCAN_VIEW_X + SCAN_VIEW_W - 5],

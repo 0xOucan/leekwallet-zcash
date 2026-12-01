@@ -39,6 +39,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "touch-panel.h"
+
 #include "seed-keys.h"
 
 #define SEED_FLOW_MAX_WORDS 24
@@ -53,6 +55,21 @@ typedef enum { SEED_FLOW_COUNT, SEED_FLOW_WORDS, SEED_FLOW_REVIEW } SeedFlowPhas
 #define SEED_FLOW_KEY_CELL0   200      /* review cell for word i: CELL0 + i */
 
 /* Review geometry: two columns of cells, four rows visible. */
+#if TOUCH_PANEL_SMALL
+/* Portrait: one word a row, five rows shown; EXIT narrow beside the
+   IMPORT hold. */
+#define SEED_FLOW_COLS        1
+#define SEED_FLOW_CELL_X0     8
+#define SEED_FLOW_CELL_W      (TOUCH_PANEL_W - 2 * SEED_FLOW_CELL_X0)
+#define SEED_FLOW_CELL_GAPX   8
+#define SEED_FLOW_CELL_Y0     40
+#define SEED_FLOW_CELL_H      32
+#define SEED_FLOW_CELL_GAPY   4
+#define SEED_FLOW_ROWS_SHOWN  5        /* 40 + 5*36 - 4 = 216 */
+#define SEED_FLOW_FOOT_Y      226
+#define SEED_FLOW_FOOT_H      50       /* ends at 276 */
+#define SEED_FLOW_EXIT_W      72
+#else
 #define SEED_FLOW_CELL_X0     8
 #define SEED_FLOW_CELL_W      226
 #define SEED_FLOW_CELL_GAPX   12
@@ -62,6 +79,9 @@ typedef enum { SEED_FLOW_COUNT, SEED_FLOW_WORDS, SEED_FLOW_REVIEW } SeedFlowPhas
 #define SEED_FLOW_ROWS_SHOWN  4
 #define SEED_FLOW_FOOT_Y      256
 #define SEED_FLOW_FOOT_H      56
+#define SEED_FLOW_COLS        2
+#define SEED_FLOW_EXIT_W      SEED_FLOW_CELL_W
+#endif
 
 typedef enum {
     SEED_FLOW_NONE,      /* nothing to do */

@@ -8480,7 +8480,7 @@ void ui_task(void *pvParameters)
             if (event.id == BUTTON_NONE) {
                 /* The touch task's wake-up: its samples are turned into
                  * events, PIN pad keys or seed-flow touches here, on this
-                 * task (ports/rp2350/firmware/touch-board.h). A finger on
+                 * task (ports/touch/touch-board.h). A finger on
                  * the glass is someone at the device, as a press is. */
                 pin_idle_since_us = esp_timer_get_time();
                 touch_board_service();

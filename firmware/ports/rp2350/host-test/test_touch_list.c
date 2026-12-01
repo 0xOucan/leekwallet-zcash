@@ -57,7 +57,7 @@ static void test_geometry(void)
     CHECK(touch_list_item_h(&l, 1) == TOUCH_LIST_ROW_H);
     CHECK(touch_list_item_h(&l, -1) == 0 && touch_list_item_h(&l, l.n) == 0);
     CHECK(touch_list_content_h(&l) == TOUCH_LIST_SECTION_H + 10 * TOUCH_LIST_ROW_H);
-    CHECK(touch_list_max_scroll(&l) == touch_list_content_h(&l) - (320 - TOUCH_LIST_HEADER_H));
+    CHECK(touch_list_max_scroll(&l) == touch_list_content_h(&l) - (TOUCH_LIST_H - TOUCH_LIST_HEADER_H));
     const TouchList m = menu();
     CHECK(touch_list_max_scroll(&m) == 0);   /* fits: nothing to scroll */
 
@@ -69,13 +69,13 @@ static void test_geometry(void)
     CHECK(touch_list_item_y(&l, 1, 0) == TOUCH_LIST_HEADER_H + TOUCH_LIST_SECTION_H);
     /* The header: back on a list that has one, the lock on the menu. */
     CHECK(touch_list_hit(&l, 0, 10, 10) == TOUCH_LIST_HIT_BACK);
-    CHECK(touch_list_hit(&l, 0, 470, 10) == TOUCH_LIST_HIT_NONE);
+    CHECK(touch_list_hit(&l, 0, TOUCH_LIST_W - 10, 10) == TOUCH_LIST_HIT_NONE);
     CHECK(touch_list_hit(&m, 0, 10, 10) == TOUCH_LIST_HIT_NONE);
-    CHECK(touch_list_hit(&m, 0, 470, 10) == TOUCH_LIST_HIT_LOCK);
+    CHECK(touch_list_hit(&m, 0, TOUCH_LIST_W - 10, 10) == TOUCH_LIST_HIT_LOCK);
     /* A row scrolled under the header is not hit through it. */
     CHECK(touch_list_hit(&l, 200, 200, 20) == TOUCH_LIST_HIT_NONE);   /* the title */
     CHECK(touch_list_hit(&l, 0, -1, 100) == TOUCH_LIST_HIT_NONE);
-    CHECK(touch_list_hit(&l, 0, 200, 320) == TOUCH_LIST_HIT_NONE);
+    CHECK(touch_list_hit(&l, 0, 200, TOUCH_LIST_H) == TOUCH_LIST_HIT_NONE);
 }
 
 static void test_tap(void)
@@ -110,9 +110,9 @@ static void test_tap(void)
     /* The lock: handed over on the touch, nothing more from this gesture. */
     const TouchList m = menu();
     touch_list_reset(&s);
-    CHECK(touch_list_touch(&s, &m, true, 470, 20, 0, &arg) == TOUCH_LIST_EV_LOCK_DOWN);
-    CHECK(touch_list_touch(&s, &m, true, 470, 20, 10000, &arg) == TOUCH_LIST_EV_NONE);
-    CHECK(touch_list_touch(&s, &m, false, 470, 20, 20000, &arg) == TOUCH_LIST_EV_NONE);
+    CHECK(touch_list_touch(&s, &m, true, TOUCH_LIST_W - 10, 20, 0, &arg) == TOUCH_LIST_EV_LOCK_DOWN);
+    CHECK(touch_list_touch(&s, &m, true, TOUCH_LIST_W - 10, 20, 10000, &arg) == TOUCH_LIST_EV_NONE);
+    CHECK(touch_list_touch(&s, &m, false, TOUCH_LIST_W - 10, 20, 20000, &arg) == TOUCH_LIST_EV_NONE);
     CHECK(touch_list_touch(&s, &m, true, 200, 80, 30000, &arg) == TOUCH_LIST_EV_REDRAW);
 }
 
@@ -249,7 +249,7 @@ static void test_slider(void)
     l.slider_max = 26;
     CHECK(touch_list_slider_at(&l, TOUCH_LIST_SLIDER_X0) == 0);
     CHECK(touch_list_slider_at(&l, TOUCH_LIST_SLIDER_X1) == 26);
-    CHECK(touch_list_slider_at(&l, 0) == 0 && touch_list_slider_at(&l, 479) == 26);
+    CHECK(touch_list_slider_at(&l, 0) == 0 && touch_list_slider_at(&l, TOUCH_LIST_W - 1) == 26);
     CHECK(touch_list_slider_at(&l, (TOUCH_LIST_SLIDER_X0 + TOUCH_LIST_SLIDER_X1) / 2) == 13);
 
     TouchListState s;

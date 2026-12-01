@@ -1,0 +1,23 @@
+# ELECROW AI Camera V1.1 (env:aicam), on top of sdkconfig.s3cam and
+# sdkconfig.color. (Not "sdkconfig.aicam": PlatformIO writes the generated
+# config for env:aicam under that name.)
+#
+# The console on UART0: the board's only USB port is a CH340K wired to
+# GPIO43/44, and the S3's native USB pins are camera data lines (D0, D3), so
+# USB-Serial-JTAG is not reachable at all. The host protocol shares UART0
+# with the console (src/protocol.c, LEEK_PROTOCOL_UART), as it shares the
+# USB-Serial-JTAG port on the other boards.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=n
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_UART_BAUDRATE=115200
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+
+# SCCB on the NEW I2C driver, as on the S3 touch board (ESP-IDF 5.5 aborts
+# at boot with both drivers in one image, and the touch panel's bus is
+# i2c_master), but on PORT 1 with its own pins: I2C0 is the AW9523 and touch
+# bus (ports/aicam/drivers/aicam-i2c.c).
+CONFIG_SCCB_HARDWARE_I2C_DRIVER_LEGACY=n
+CONFIG_SCCB_HARDWARE_I2C_DRIVER_NEW=y
+CONFIG_SCCB_HARDWARE_I2C_PORT0=n
+CONFIG_SCCB_HARDWARE_I2C_PORT1=y
+

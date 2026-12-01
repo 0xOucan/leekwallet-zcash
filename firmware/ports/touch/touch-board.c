@@ -1,7 +1,7 @@
 /*
- * The RP2350 touch board's input: button.h on the FT6336, through
- * touch-ui.c, and the native PIN pad and seed flow handed to ui.c through
- * its ui_touch_* hooks. See touch-board.h for who runs what.
+ * A touch board's input (the RP2350 and ESP32-S3 touch boards): button.h on
+ * the FT6336, through touch-ui.c, and the native PIN pad and seed flow handed
+ * to ui.c through its ui_touch_* hooks. See touch-board.h for who runs what.
  *
  * Nothing here logs a key, a digit, a word or the pad's layout.
  */
@@ -17,7 +17,6 @@
 
 #include "board.h"
 #include "button.h"
-#include "camera-rp2350.h"
 #include "camera.h"
 #include "esp_err.h"
 #include "esp_log.h"
@@ -43,6 +42,8 @@ static const char *TAG = "touch";
 #define BUTTON_QUEUE_LEN 32
 #define SAMPLE_QUEUE_LEN 64
 #define POLL_MS          10
+/* The Back key is read every this many polls (an I2C read on the S3). */
+#define BACK_KEY_EVERY   3
 #define TOUCH_TASK_STACK 2048
 
 typedef struct {
@@ -66,9 +67,18 @@ static void bus_lock(void)
 {
     if (xTaskGetSchedulerState() == taskSCHEDULER_NOT_STARTED) return;
     if (!i2c_lock) {
+#ifdef ESP_PLATFORM
+        /* ESP-IDF's SMP FreeRTOS (S3, P4) takes a spinlock for a critical
+           section; the RP2350's port does not. */
+        static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+        taskENTER_CRITICAL(&mux);
+        if (!i2c_lock) i2c_lock = xSemaphoreCreateRecursiveMutexStatic(&i2c_lock_mem);
+        taskEXIT_CRITICAL(&mux);
+#else
         taskENTER_CRITICAL();
         if (!i2c_lock) i2c_lock = xSemaphoreCreateRecursiveMutexStatic(&i2c_lock_mem);
         taskEXIT_CRITICAL();
+#endif
     }
     xSemaphoreTakeRecursive(i2c_lock, portMAX_DELAY);
 }
@@ -79,9 +89,9 @@ static void bus_unlock(void)
     xSemaphoreGiveRecursive(i2c_lock);
 }
 
-/* camera-rp2350.h's weak hooks. */
-void camera_rp2350_bus_lock(void) { bus_lock(); }
-void camera_rp2350_bus_unlock(void) { bus_unlock(); }
+/* For a board whose camera driver talks on the touch panel's bus. */
+void touch_board_bus_lock(void) { bus_lock(); }
+void touch_board_bus_unlock(void) { bus_unlock(); }
 
 static bool touch_read(int *x, int *y)
 {
@@ -97,6 +107,16 @@ static volatile bool list_animating;
 /* The padlock was touched on a list and the lock screen took over: Cancel
  * reads as held until the finger lifts (button_is_pressed()). */
 static volatile bool list_lock_finger;
+
+/* A physical Back key, where the board has one (touch_board_back_key()):
+ * held now, and a press the UI task has not acted on yet. */
+static volatile bool back_key_down;
+static volatile bool back_key_pressed;
+
+/* The board's Back key: true while it is held. No key by default; a board
+ * that has one (the ESP32-S3 touch board's PWR, read through its IO
+ * expander) defines this. Called from the touch task only. */
+__attribute__((weak)) bool touch_board_back_key(void) { return false; }
 
 /* ----------------------------------------------- UI task state, only */
 
@@ -336,7 +356,7 @@ static int scan_quarter;
 
 static OledScanView scan_view(void)
 {
-    const uint8_t o = camera_orientation(), d = camera_rp2350_default_orientation();
+    const uint8_t o = camera_orientation(), d = touch_board_camera_orientation();
     return (OledScanView){.pressed = scan_key_down,
                           .zoom = camera_zoom_label(),
                           .mirrored = scan_keys_mirrored(o, d),
@@ -378,11 +398,11 @@ static void scan_press(int key)
         const uint8_t n = scan_keys_mirror(o);
         camera_set_orientation(n);
         ESP_LOGI(TAG, "camera orientation %u -> %u%s", o, n,
-                 scan_keys_mirrored(n, camera_rp2350_default_orientation()) ? " (mirrored)" : "");
+                 scan_keys_mirrored(n, touch_board_camera_orientation()) ? " (mirrored)" : "");
         scan_draw_key(SCAN_KEY_MIRROR);
         scan_note_shown(&(OledScanView){.zoom = camera_zoom_label(),
                                         .mirrored = scan_keys_mirrored(
-                                            n, camera_rp2350_default_orientation())});
+                                            n, touch_board_camera_orientation())});
         ui_invalidate();
         break;
     }
@@ -461,9 +481,26 @@ static void spark_service(void)
     if (step < 0) spark_active = false;
 }
 
+/* The Back key, on the UI task: a list goes back as its "<" would (the
+ * main menu, which has none, opens the lock screen, which locks while the
+ * key is held, as the padlock does); anything else gets Cancel. */
+static void back_key_service(void)
+{
+    if (!back_key_pressed) return;
+    back_key_pressed = false;
+    ESP_LOGI(TAG, "back key");
+    if (mode == MODE_LIST && !tl.root) {
+        ui_touch_list_back();
+        ui_invalidate();
+    } else {
+        post(BUTTON_CANCEL);
+    }
+}
+
 void touch_board_service(void)
 {
     poke_pending = false;
+    back_key_service();
     Sample s;
     while (xQueueReceive(sample_queue, &s, 0) == pdTRUE) {
         if (!s.down) list_lock_finger = false;
@@ -633,9 +670,23 @@ static void touch_task(void *arg)
 {
     (void)arg;
     bool delivered_down = false;   /* the last sample the UI got was "down" */
+    int key_poll = 0;
     TickType_t wake = xTaskGetTickCount();
     for (;;) {
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(POLL_MS));
+        if (++key_poll >= BACK_KEY_EVERY) {
+            key_poll = 0;
+            const bool k = touch_board_back_key();
+            if (k && !back_key_down) {
+                back_key_pressed = true;
+                if (!poke_pending) {
+                    poke_pending = true;
+                    const button_event_t e = {.id = BUTTON_NONE, .timestamp = esp_timer_get_time()};
+                    if (xQueueSend(button_queue, &e, 0) != pdTRUE) poke_pending = false;
+                }
+            }
+            back_key_down = k;
+        }
         int x = 0, y = 0;
         const bool down = touch_read(&x, &y);
         if (!down && !delivered_down) {
@@ -723,7 +774,8 @@ bool button_is_pressed(button_id_t id)
 {
     /* Only Cancel can be "held": the padlock under the finger, on a text
      * screen's title row or on a list's header. */
-    return id == BUTTON_CANCEL && (touch_ui_cancel_held(&t) || list_lock_finger);
+    return id == BUTTON_CANCEL &&
+           (touch_ui_cancel_held(&t) || list_lock_finger || back_key_down);
 }
 
 static bool knob_reversed;

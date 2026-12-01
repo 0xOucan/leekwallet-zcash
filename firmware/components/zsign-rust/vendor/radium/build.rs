@@ -74,6 +74,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         // LeekWallet Zcash: Xtensa LX6/LX7 (ESP32, ESP32-S2/S3) have 32-bit
         // atomics only.
         t if t.starts_with("xtensa-") => atomics.has_64 = false,
+        // LeekWallet Zcash: the ESP32-P4 (riscv32imafc) has 32-bit atomics
+        // only, like every RV32 core.
+        t if t.starts_with("riscv32") => atomics.has_64 = false,
         _ => {}
     }
 

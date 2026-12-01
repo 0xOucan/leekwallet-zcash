@@ -22,7 +22,7 @@
  * prefix are one run of it found by binary search.
  *
  * ---------------------------------------------------------------------------
- * Layout (480x320, landscape)
+ * Layout (480x320, landscape; the portrait one is beside the geometry)
  *
  *   +-----------+ +--------------+ +--------------+
  *   | Word 3    | | suggestion 0 | | suggestion 1 |   44 px
@@ -47,6 +47,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "touch-panel.h"
+
 #define SEED_KEYS_WORD_MAX  8          /* the longest BIP-39 word */
 #define SEED_KEYS_SUGG_MAX  4
 
@@ -58,18 +60,65 @@
 #define SEED_KEYS_COUNT     32
 
 /* Geometry, panel pixels. */
+#if TOUCH_PANEL_SMALL
+/*
+ * Portrait (240x284). Ten QWERTY keys across 240 px would be 20 px each,
+ * too small for a finger, so the letters go alphabetically in rows of
+ * seven, 29x33 px, and EXIT moves to the top right as on the PIN pad:
+ *
+ *   Word 3 of 12           [EXIT]
+ *   aba_
+ *   [ suggestion 0 ] [ suggestion 1 ]   30 px
+ *   [ suggestion 2 ] [ suggestion 3 ]
+ *    a  b  c  d  e  f  g
+ *    h  i  j  k  l  m  n
+ *    o  p  q  r  s  t  u
+ *    v  w  x  y  z  [ DEL ]
+ */
+#define SEED_KEYS_ALPHA     1          /* rows of seven, a-z */
+#define SEED_KEYS_INFO_X    8          /* the title and prefix, unframed */
+#define SEED_KEYS_INFO_Y    4
+#define SEED_KEYS_INFO_W    (TOUCH_PANEL_W - SEED_KEYS_INFO_X - SEED_KEYS_EXIT_W - 12)
+#define SEED_KEYS_INFO_H    56
+#define SEED_KEYS_INFO_FRAME 0
+#define SEED_KEYS_TITLE_DY  6
+#define SEED_KEYS_PREFIX_DY 30
+#define SEED_KEYS_EXIT_W    60
+#define SEED_KEYS_EXIT_H    34
+#define SEED_KEYS_KEY_W     29
+#define SEED_KEYS_KEY_H     33
+#define SEED_KEYS_KEY_GAP   4
+#define SEED_KEYS_ROW_GAP   4
+#define SEED_KEYS_ROW0_Y    134        /* 134 + 4*33 + 3*4 = 278 */
+#define SEED_KEYS_WIDE_W    (2 * SEED_KEYS_KEY_W + SEED_KEYS_KEY_GAP)   /* DEL */
+#define SEED_KEYS_SUGG_X    8
+#define SEED_KEYS_SUGG_Y    64
+#define SEED_KEYS_SUGG_GAPX 6
+#define SEED_KEYS_SUGG_GAPY 4
+#define SEED_KEYS_SUGG_W    ((TOUCH_PANEL_W - 2 * SEED_KEYS_SUGG_X - SEED_KEYS_SUGG_GAPX) / 2)
+#define SEED_KEYS_SUGG_H    30
+#else
+#define SEED_KEYS_ALPHA     0          /* QWERTY */
 #define SEED_KEYS_INFO_X    8          /* the title and prefix box */
 #define SEED_KEYS_INFO_Y    4
 #define SEED_KEYS_INFO_W    168
 #define SEED_KEYS_INFO_H    96
+#define SEED_KEYS_INFO_FRAME 1
+#define SEED_KEYS_TITLE_DY  6
+#define SEED_KEYS_PREFIX_DY 62
 #define SEED_KEYS_KEY_W     40
 #define SEED_KEYS_KEY_H     56
 #define SEED_KEYS_KEY_GAP   6
 #define SEED_KEYS_ROW_GAP   10
 #define SEED_KEYS_ROW0_Y    112
 #define SEED_KEYS_WIDE_W    64         /* CANCEL and DEL */
+#define SEED_KEYS_SUGG_X    (SEED_KEYS_INFO_X + SEED_KEYS_INFO_W + 12)
+#define SEED_KEYS_SUGG_Y    SEED_KEYS_INFO_Y
+#define SEED_KEYS_SUGG_GAPX 12
+#define SEED_KEYS_SUGG_GAPY 8
 #define SEED_KEYS_SUGG_W    136
 #define SEED_KEYS_SUGG_H    44
+#endif
 
 typedef struct { int x, y, w, h; } SeedKeysRect;
 

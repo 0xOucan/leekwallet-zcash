@@ -28,12 +28,13 @@ import { UsbFrameDecoder, encodeUsbFrame } from './framing.js';
 import { FrameQueue, LinkTimeout, linkTimeoutHint } from './link.js';
 
 /** Espressif's VID; the ESP32-S3 USB-Serial-JTAG PID; the RP2350 board (Raspberry Pi's VID, the
- * pico-sdk CDC PID: pick its "LeekWallet" port, not "LeekWallet log"). A chooser filter, not
- * identity: the passkey is. */
+ * pico-sdk CDC PID: pick its "LeekWallet" port, not "LeekWallet log"); the AI Camera's CH340K
+ * (WCH's IDs, on many other boards too). A chooser filter, not identity: the passkey is. */
 export const USB_FILTERS = [
   { usbVendorId: 0x303a, usbProductId: 0x1001 },
   { usbVendorId: 0x303a },
   { usbVendorId: 0x2e8a, usbProductId: 0x0009 },
+  { usbVendorId: 0x1a86, usbProductId: 0x7522 },
 ];
 
 const SETTLE_QUIET_MS = 300;
@@ -55,7 +56,7 @@ function bounded(p, ms = CLOSE_STEP_MS) {
 
 export function isBoardPort(port) {
   const { usbVendorId: v, usbProductId: p } = port.getInfo();
-  return v === 0x303a || (v === 0x2e8a && p === 0x0009);
+  return v === 0x303a || (v === 0x2e8a && p === 0x0009) || (v === 0x1a86 && p === 0x7522);
 }
 
 export function portLabel(port) {

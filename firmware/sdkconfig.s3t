@@ -1,0 +1,13 @@
+# ESP32-S3-Touch-LCD-3.5C (env:esp32s3t35), on top of sdkconfig.s3cam and
+# sdkconfig.color.
+#
+# SCCB on the NEW I2C driver, port 0: the camera shares one bus with the
+# touch panel, the IO expander and the PMIC, and that bus is opened with
+# i2c_master (ports/esp32s3t/drivers/s3t-i2c.c). sdkconfig.s3cam chose the
+# legacy driver for the CAM board's OLED; ESP-IDF 5.5 aborts at boot with both
+# in one image ("CONFLICT! driver_ng is not allowed to be used with this old
+# driver"), so this board has no legacy I2C user at all.
+CONFIG_SCCB_HARDWARE_I2C_DRIVER_LEGACY=n
+CONFIG_SCCB_HARDWARE_I2C_DRIVER_NEW=y
+CONFIG_SCCB_HARDWARE_I2C_PORT0=y
+CONFIG_SCCB_HARDWARE_I2C_PORT1=n

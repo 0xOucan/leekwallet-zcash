@@ -175,25 +175,32 @@ static void test_review_and_edit(void)
     type_phrase(&f, GOOD12, 12);
     CHECK(f.phase == SEED_FLOW_REVIEW && f.checksum_ok);
     for (int i = 0; i < 12; i++) CHECK(!f.recheck[i]);
-    CHECK(seed_flow_review_rows(&f) == 6);
-    /* Four rows shown: words 9..12 are below. */
+    /* Two words a row on 480 px (six rows, four shown), one on a narrow
+       panel (twelve, five shown). */
+    const int rows = (12 + SEED_FLOW_COLS - 1) / SEED_FLOW_COLS, max_top = rows - SEED_FLOW_ROWS_SHOWN;
+    const int pitch = SEED_FLOW_CELL_H + SEED_FLOW_CELL_GAPY, shown = SEED_FLOW_ROWS_SHOWN * SEED_FLOW_COLS;
+    CHECK(seed_flow_review_rows(&f) == rows);
+    /* The rows that fit are shown; the next word is below. */
     SeedKeysRect r;
-    CHECK(seed_flow_key_rect(&f, SEED_FLOW_KEY_CELL0 + 7, &r));
-    CHECK(!seed_flow_key_rect(&f, SEED_FLOW_KEY_CELL0 + 8, &r));
-    /* Drag up: it scrolls, and opens nothing. */
-    seed_flow_touch(&f, true, 200, 220, now);
-    seed_flow_touch(&f, true, 200, 160, now + 30000);
-    seed_flow_touch(&f, true, 200, 100, now + 60000);
+    CHECK(seed_flow_key_rect(&f, SEED_FLOW_KEY_CELL0 + shown - 1, &r));
+    CHECK(!seed_flow_key_rect(&f, SEED_FLOW_KEY_CELL0 + shown, &r));
+    /* Drag up 120 px: it scrolls a row per pitch, and opens nothing. */
+    const int y0 = TOUCH_PANEL_SMALL ? 200 : 220, top1 = 120 / pitch < max_top ? 120 / pitch : max_top;
+    seed_flow_touch(&f, true, 200, y0, now);
+    seed_flow_touch(&f, true, 200, y0 - 60, now + 30000);
+    seed_flow_touch(&f, true, 200, y0 - 120, now + 60000);
     CHECK(seed_flow_touch(&f, false, 0, 0, now + 90000) == SEED_FLOW_CHANGED);
     now += 100000;
-    CHECK(f.phase == SEED_FLOW_REVIEW && f.review_top == 2);
-    CHECK(seed_flow_key_rect(&f, SEED_FLOW_KEY_CELL0 + 11, &r));
-    /* It stops at the end. */
-    seed_flow_touch(&f, true, 200, 240, now);
-    seed_flow_touch(&f, true, 200, 40, now + 30000);
+    CHECK(f.phase == SEED_FLOW_REVIEW && f.review_top == top1);
+    CHECK(seed_flow_key_rect(&f, SEED_FLOW_KEY_CELL0 + (top1 + SEED_FLOW_ROWS_SHOWN) * SEED_FLOW_COLS - 1, &r));
+    /* It stops at the end (a 200 px drag, inside the list). */
+    const int y1 = TOUCH_PANEL_SMALL ? 210 : 240;
+    seed_flow_touch(&f, true, 200, y1, now);
+    seed_flow_touch(&f, true, 200, y1 - 200, now + 30000);
     seed_flow_touch(&f, false, 0, 0, now + 60000);
     now += 100000;
-    CHECK(f.review_top == 2);
+    CHECK(f.review_top == max_top);
+    CHECK(seed_flow_key_rect(&f, SEED_FLOW_KEY_CELL0 + 11, &r));
 
     /* Tap word 12: the keyboard for that word alone, then back here. */
     CHECK(tap(&f, SEED_FLOW_KEY_CELL0 + 11) == SEED_FLOW_CHANGED);
@@ -221,7 +228,7 @@ static void test_review_and_edit(void)
     CHECK(!f.recheck[3] && f.recheck[0] && f.recheck[11]);
 
     /* Fix the last word: the sum is good, every mark goes, IMPORT is on. */
-    f.review_top = 2;
+    f.review_top = max_top;
     tap(&f, SEED_FLOW_KEY_CELL0 + 11);
     CHECK(type_word(&f, "about"));
     CHECK(f.checksum_ok);
@@ -276,7 +283,7 @@ static void test_hold_to_import(void)
     for (int i = 0; i < 23; i++) w24[i] = "abandon";
     w24[23] = "art";
     type_phrase(&f, w24, 24);
-    CHECK(f.checksum_ok && seed_flow_review_rows(&f) == 12);
+    CHECK(f.checksum_ok && seed_flow_review_rows(&f) == 24 / SEED_FLOW_COLS);
     CHECK(hold(&f, SEED_FLOW_KEY_IMPORT, TOUCH_UI_HOLD_US + 100000) == SEED_FLOW_IMPORT);
     /* EXIT on the review wipes and leaves. */
     CHECK(tap(&f, SEED_FLOW_KEY_EXIT) == SEED_FLOW_CANCEL);
@@ -291,22 +298,25 @@ static void test_geometry(void)
     for (int i = 0; i < 24; i++) f.words[i] = 1;
     f.current = 24;
     f.phase = SEED_FLOW_REVIEW;
-    for (int top = 0; top <= 8; top++) {
+    const int max_top = 24 / SEED_FLOW_COLS - SEED_FLOW_ROWS_SHOWN;
+    for (int top = 0; top <= max_top; top++) {
         f.review_top = top;
         int shown = 0;
         for (int i = 0; i < 24; i++) {
             SeedKeysRect r;
             if (!seed_flow_key_rect(&f, SEED_FLOW_KEY_CELL0 + i, &r)) continue;
             shown++;
-            CHECK(r.y >= SEED_FLOW_CELL_Y0 && r.y + r.h <= SEED_FLOW_FOOT_Y && r.x + r.w <= 474);
+            CHECK(r.y >= SEED_FLOW_CELL_Y0 && r.y + r.h <= SEED_FLOW_FOOT_Y && r.x + r.w <= TOUCH_PANEL_W - 6);
             CHECK(seed_flow_hit(&f, r.x + r.w / 2, r.y + r.h / 2) == SEED_FLOW_KEY_CELL0 + i);
         }
-        CHECK(shown == 8);
+        CHECK(shown == SEED_FLOW_ROWS_SHOWN * SEED_FLOW_COLS);
     }
     SeedKeysRect a, b;
     seed_flow_key_rect(&f, SEED_FLOW_KEY_EXIT, &a);
     seed_flow_key_rect(&f, SEED_FLOW_KEY_IMPORT, &b);
-    CHECK(a.x < b.x && a.h >= 56 && b.h >= 56 && b.x - (a.x + a.w) >= 12);
+    const int min_h = TOUCH_PANEL_SMALL ? 48 : 56, min_gap = TOUCH_PANEL_SMALL ? 8 : 12;
+    CHECK(a.x < b.x && a.h >= min_h && b.h >= min_h && b.x - (a.x + a.w) >= min_gap);
+    CHECK(b.x + b.w <= TOUCH_PANEL_W && b.y + b.h <= TOUCH_PANEL_H);
 }
 
 int main(void)

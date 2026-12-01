@@ -517,6 +517,32 @@ static void test_qr_screen(void)
     e = tap_at(&t, &s, 440, 300, &now);
     CHECK(e.n == 1 && e.ev[0] == BUTTON_DOWN);
 
+    /* Portrait (240 x 284): the code is the top square, the keys in the
+       44 px strip under it. Two slots, or four with steps. */
+    {
+        TouchUi p;
+        touch_ui_init(&p, 240, 284);
+        CHECK(touch_ui_qr_strip(240, 284) == 44 && touch_ui_qr_strip(480, 320) == 0);
+        TouchScreen q = s;
+        q.qr = (TouchQrKeys){"BACK", "OK", false};
+        e = tap_at(&p, &q, 120, 120, &now);   /* on the code */
+        CHECK(e.n == 0);
+        e = tap_at(&p, &q, 30, 260, &now);
+        CHECK(e.n == 1 && e.ev[0] == BUTTON_CANCEL);
+        e = tap_at(&p, &q, 200, 260, &now);
+        CHECK(e.n == 1 && e.ev[0] == BUTTON_ACCEPT);
+        q.qr = (TouchQrKeys){"BACK", "TEXT", true};
+        e = tap_at(&p, &q, 90, 260, &now);
+        CHECK(e.n == 1 && e.ev[0] == BUTTON_UP);
+        e = tap_at(&p, &q, 150, 260, &now);
+        CHECK(e.n == 1 && e.ev[0] == BUTTON_DOWN);
+        e = tap_at(&p, &q, 220, 260, &now);
+        CHECK(e.n == 1 && e.ev[0] == BUTTON_ACCEPT);
+        q.qr = (TouchQrKeys){NULL, "OK", false};
+        e = tap_at(&p, &q, 30, 260, &now);    /* no BACK label, no button */
+        CHECK(e.n == 0);
+    }
+
     /* No label, no button: a stray tap beside the code does nothing. */
     s.qr = (TouchQrKeys){"DONE", NULL, false};
     e = tap_at(&t, &s, 450, 160, &now);

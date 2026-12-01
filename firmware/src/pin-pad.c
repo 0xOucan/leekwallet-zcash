@@ -83,13 +83,12 @@ bool pin_pad_key_rect(int key, PinPadRect *r)
 {
     if (key < 0 || key >= PIN_PAD_KEYS) return false;
     if (key == PIN_PAD_KEY_CANCEL) {
-        *r = (PinPadRect){PIN_PAD_LEFT_X, PIN_PAD_GRID_Y + 3 * (PIN_PAD_KEY_H + PIN_PAD_GAP),
-                          PIN_PAD_LEFT_W, PIN_PAD_KEY_H};
+        *r = (PinPadRect){PIN_PAD_CANCEL_X, PIN_PAD_CANCEL_Y, PIN_PAD_CANCEL_W, PIN_PAD_CANCEL_H};
         return true;
     }
     const int col = key % 3, row = key / 3;
-    *r = (PinPadRect){PIN_PAD_GRID_X + col * (PIN_PAD_KEY_W + PIN_PAD_GAP),
-                      PIN_PAD_GRID_Y + row * (PIN_PAD_KEY_H + PIN_PAD_GAP),
+    *r = (PinPadRect){PIN_PAD_GRID_X + col * (PIN_PAD_KEY_W + PIN_PAD_GAP_X),
+                      PIN_PAD_GRID_Y + row * (PIN_PAD_KEY_H + PIN_PAD_GAP_Y),
                       PIN_PAD_KEY_W, PIN_PAD_KEY_H};
     return true;
 }
