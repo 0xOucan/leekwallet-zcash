@@ -276,8 +276,15 @@ static bool touch_read(int *x, int *y)
     const int rx = ((b[1] & 0x0f) << 8) | b[2];
     const int ry = ((b[3] & 0x0f) << 8) | b[4];
     if (rx >= PW || ry >= PH) return false;   /* the odd 4095,4095 */
-    /* Portrait: x as reported, y counts up from the bottom edge. */
-    const int px = rx, py = PH - 1 - ry;
+    /* Portrait, fitted to five taps on known targets (2026-11-30): raw Y
+       counts up from the bottom and spans less than the panel (about 260
+       at y 30, 51 at y 254); X is nearly as reported. */
+    int px = 30 + (rx - 31) * 180 / 185;
+    int py = 30 + (260 - ry) * 224 / 209;
+    if (px < 0) px = 0;
+    if (px > PW - 1) px = PW - 1;
+    if (py < 0) py = 0;
+    if (py > PH - 1) py = PH - 1;
     if (!landscape) {
         *x = px;
         *y = py;
