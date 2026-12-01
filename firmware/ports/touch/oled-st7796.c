@@ -826,17 +826,19 @@ static void pin_pad_fn(const Band *b, const void *v)
 {
     const PinPadCtx *c = v;
     const int lx = PIN_PAD_LEFT_X, lw = PIN_PAD_LEFT_W;
-    if (c->title) text(b, lx, 14, c->title, wire.fg[OLED_ROLE_ACCENT], lx, lx + lw);
+    if (c->title) text(b, lx, PIN_PAD_TITLE_Y, c->title, wire.fg[OLED_ROLE_ACCENT], lx, lx + lw);
     /* One dot per possible digit: filled for each typed, a ring for the rest.
      * All PIN_PAD_MAX_LEN are shown, so the field does not say how long the
      * PIN must be. */
     const int n = c->p->max_len ? c->p->max_len : PIN_PAD_MAX_LEN;
+    /* Under the title on 480 px; centred across a narrow panel. */
+    const int dx0 = TOUCH_PANEL_SMALL ? (W - n * 22) / 2 : lx;
     for (int i = 0; i < n; i++) {
-        const int cx = lx + 11 + i * 22, cy = 100;
+        const int cx = dx0 + 11 + i * 22, cy = PIN_PAD_DOTS_Y;
         if (i < c->p->len) disc(b, cx, cy, 7, 0, wire.fg[OLED_ROLE_TEXT]);
         else disc(b, cx, cy, 7, 5, wire.fg[OLED_ROLE_DIM]);
     }
-    if (c->status) text(b, lx, 140, c->status, wire.fg[OLED_ROLE_DIM], lx, lx + lw);
+    if (c->status) text(b, lx, PIN_PAD_STATUS_Y, c->status, wire.fg[OLED_ROLE_DIM], lx, W - lx);
     for (int k = 0; k < PIN_PAD_KEYS; k++) {
         PinPadRect r;
         pin_pad_key_rect(k, &r);
@@ -863,14 +865,14 @@ static void seed_fn(const Band *b, const void *v)
 {
     const SeedCtx *c = v;
     const int ix = SEED_KEYS_INFO_X, iy = SEED_KEYS_INFO_Y, iw = SEED_KEYS_INFO_W, ih = SEED_KEYS_INFO_H;
-    frame(b, ix, iy, iw, ih, 1, wire.rule);
+    if (SEED_KEYS_INFO_FRAME) frame(b, ix, iy, iw, ih, 1, wire.rule);
     if (c->title) {
         /* One line if it fits, else two, split at the space that balances
          * them best ("Word 12 of 24" -> "Word 12" / "of 24"). */
         const int fit = (iw - 8) / UI_FONT.w;
         const int n = (int)strlen(c->title);
-        if (n <= fit) {
-            text(b, ix + 4, iy + 6, c->title, wire.fg[OLED_ROLE_DIM], ix + 2, ix + iw - 2);
+        if (n <= fit || !SEED_KEYS_INFO_FRAME) {
+            text(b, ix + 4, iy + SEED_KEYS_TITLE_DY, c->title, wire.fg[OLED_ROLE_DIM], ix + 2, ix + iw - 2);
         } else {
             int best = -1, best_len = 1000;
             for (int i = 1; i < n; i++) {
@@ -893,7 +895,7 @@ static void seed_fn(const Band *b, const void *v)
     char shown[SEED_KEYS_WORD_MAX + 2];
     strcpy(shown, c->k->prefix);
     if (c->k->len < SEED_KEYS_WORD_MAX) strcat(shown, "_");
-    text(b, ix + 4, iy + 62, shown, wire.fg[OLED_ROLE_TEXT], ix + 2, ix + iw - 2);
+    text(b, ix + 4, iy + SEED_KEYS_PREFIX_DY, shown, wire.fg[OLED_ROLE_TEXT], ix + 2, ix + iw - 2);
     for (int key = 0; key < SEED_KEYS_COUNT; key++) {
         SeedKeysRect r;
         if (!seed_keys_key_rect(key, &r)) continue;

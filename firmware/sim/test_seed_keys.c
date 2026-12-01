@@ -181,8 +181,9 @@ static void test_geometry(void)
     SeedKeysRect r[SEED_KEYS_COUNT];
     for (int key = 0; key < SEED_KEYS_COUNT; key++) {
         CHECK(seed_keys_key_rect(key, &r[key]));
-        CHECK(r[key].x >= 0 && r[key].y >= 0 && r[key].x + r[key].w <= 480 && r[key].y + r[key].h <= 320);
-        CHECK(r[key].h >= 44);
+        CHECK(r[key].x >= 0 && r[key].y >= 0 && r[key].x + r[key].w <= TOUCH_PANEL_W &&
+              r[key].y + r[key].h <= TOUCH_PANEL_H);
+        CHECK(r[key].h >= (TOUCH_PANEL_SMALL ? 30 : 44));
         /* Every key answers at its centre and corners. */
         CHECK(seed_keys_hit(r[key].x + r[key].w / 2, r[key].y + r[key].h / 2) == key);
         CHECK(seed_keys_hit(r[key].x, r[key].y) == key);
@@ -198,6 +199,18 @@ static void test_geometry(void)
             CHECK(apart);
         }
     }
+#if SEED_KEYS_ALPHA
+    /* Portrait: letters 33 tall in rows of seven, a-z; DEL right of z, EXIT
+       above the suggestions, right of the title. */
+    for (int key = 0; key < 26; key++) CHECK(r[key].h >= 33 && r[key].w >= 29);
+    CHECK(r[SEED_KEY_LETTER('a')].x < r[SEED_KEY_LETTER('b')].x);
+    CHECK(r[SEED_KEY_LETTER('a')].y < r[SEED_KEY_LETTER('h')].y);
+    CHECK(r[SEED_KEY_LETTER('h')].x == r[SEED_KEY_LETTER('a')].x);
+    CHECK(r[SEED_KEY_LETTER('o')].y < r[SEED_KEY_LETTER('v')].y);
+    CHECK(r[SEED_KEY_DEL].x > r[SEED_KEY_LETTER('z')].x && r[SEED_KEY_DEL].y == r[SEED_KEY_LETTER('z')].y);
+    CHECK(r[SEED_KEY_CANCEL].y < r[SEED_KEY_SUGG0].y && r[SEED_KEY_CANCEL].x > SEED_KEYS_INFO_X + SEED_KEYS_INFO_W);
+    const SeedKeysRect q = r[SEED_KEY_LETTER('a')], w = r[SEED_KEY_LETTER('b')];
+#else
     /* Letter keys are 56 tall; QWERTY order; Cancel left of z, DEL right of m. */
     for (int key = 0; key < 26; key++) CHECK(r[key].h >= 56);
     CHECK(r[SEED_KEY_LETTER('q')].x < r[SEED_KEY_LETTER('w')].x);
@@ -205,12 +218,13 @@ static void test_geometry(void)
     CHECK(r[SEED_KEY_LETTER('a')].y < r[SEED_KEY_LETTER('z')].y);
     CHECK(r[SEED_KEY_CANCEL].x < r[SEED_KEY_LETTER('z')].x);
     CHECK(r[SEED_KEY_DEL].x > r[SEED_KEY_LETTER('m')].x);
-    /* A gap between two letters goes to one of them. */
     const SeedKeysRect q = r[SEED_KEY_LETTER('q')], w = r[SEED_KEY_LETTER('w')];
+#endif
+    /* A gap between two letters goes to one of them. */
     const int gap_x = q.x + q.w + 1;
     CHECK(gap_x < w.x);
     const int k = seed_keys_hit(gap_x, q.y + 10);
-    CHECK(k == SEED_KEY_LETTER('q') || k == SEED_KEY_LETTER('w'));
+    CHECK(k == SEED_KEY_LETTER(SEED_KEYS_ALPHA ? 'a' : 'q') || k == SEED_KEY_LETTER(SEED_KEYS_ALPHA ? 'b' : 'w'));
     /* The info box is not a key. */
     CHECK(seed_keys_hit(SEED_KEYS_INFO_X + 20, SEED_KEYS_INFO_Y + 40) == -1);
 }

@@ -8,11 +8,13 @@
 #include "bip39.h"
 #include "memzero.h"
 
-static const char *const ROWS[3] = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
+#if SEED_KEYS_ALPHA
+static const char *const ROWS[] = {"abcdefg", "hijklmn", "opqrstu", "vwxyz"};
+#else
+static const char *const ROWS[] = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
+#endif
+#define NROWS (int)(sizeof ROWS / sizeof ROWS[0])
 
-#define SUGG_X    (SEED_KEYS_INFO_X + SEED_KEYS_INFO_W + 12)
-#define SUGG_GAPX 12
-#define SUGG_GAPY 8
 
 const char *seed_keys_word(int index)
 {
@@ -70,14 +72,18 @@ bool seed_keys_key_rect(int key, SeedKeysRect *r)
 {
     if (key >= 0 && key < 26) {
         const char c = (char)('a' + key);
-        for (int row = 0; row < 3; row++) {
+        for (int row = 0; row < NROWS; row++) {
             const char *p = strchr(ROWS[row], c);
             if (!p) continue;
             const int col = (int)(p - ROWS[row]);
             const int n = (int)strlen(ROWS[row]);
             const int y = SEED_KEYS_ROW0_Y + row * (SEED_KEYS_KEY_H + SEED_KEYS_ROW_GAP);
             int x;
-            if (row < 2) {
+            if (SEED_KEYS_ALPHA) {
+                /* Rows of seven from the same left edge; DEL follows z. */
+                const int width = 7 * SEED_KEYS_KEY_W + 6 * SEED_KEYS_KEY_GAP;
+                x = (TOUCH_PANEL_W - width) / 2 + col * (SEED_KEYS_KEY_W + SEED_KEYS_KEY_GAP);
+            } else if (row < 2) {
                 const int width = n * SEED_KEYS_KEY_W + (n - 1) * SEED_KEYS_KEY_GAP;
                 x = (TOUCH_PANEL_W - width) / 2 + col * (SEED_KEYS_KEY_W + SEED_KEYS_KEY_GAP);
             } else {
@@ -90,6 +96,19 @@ bool seed_keys_key_rect(int key, SeedKeysRect *r)
         }
         return false;
     }
+#if SEED_KEYS_ALPHA
+    if (key == SEED_KEY_CANCEL) {
+        *r = (SeedKeysRect){TOUCH_PANEL_W - SEED_KEYS_EXIT_W - 8, SEED_KEYS_INFO_Y + 2,
+                            SEED_KEYS_EXIT_W, SEED_KEYS_EXIT_H};
+        return true;
+    }
+    if (key == SEED_KEY_DEL) {
+        SeedKeysRect z;
+        seed_keys_key_rect(SEED_KEY_LETTER('z'), &z);
+        *r = (SeedKeysRect){z.x + z.w + SEED_KEYS_KEY_GAP, z.y, SEED_KEYS_WIDE_W, SEED_KEYS_KEY_H};
+        return true;
+    }
+#endif
     if (key == SEED_KEY_CANCEL || key == SEED_KEY_DEL) {
         SeedKeysRect z, m;
         seed_keys_key_rect(SEED_KEY_LETTER('z'), &z);
@@ -101,8 +120,8 @@ bool seed_keys_key_rect(int key, SeedKeysRect *r)
     }
     if (key >= SEED_KEY_SUGG0 && key < SEED_KEY_SUGG0 + SEED_KEYS_SUGG_MAX) {
         const int i = key - SEED_KEY_SUGG0;
-        *r = (SeedKeysRect){SUGG_X + (i % 2) * (SEED_KEYS_SUGG_W + SUGG_GAPX),
-                            SEED_KEYS_INFO_Y + (i / 2) * (SEED_KEYS_SUGG_H + SUGG_GAPY),
+        *r = (SeedKeysRect){SEED_KEYS_SUGG_X + (i % 2) * (SEED_KEYS_SUGG_W + SEED_KEYS_SUGG_GAPX),
+                            SEED_KEYS_SUGG_Y + (i / 2) * (SEED_KEYS_SUGG_H + SEED_KEYS_SUGG_GAPY),
                             SEED_KEYS_SUGG_W, SEED_KEYS_SUGG_H};
         return true;
     }
@@ -116,8 +135,8 @@ int seed_keys_hit(int x, int y)
         if (!seed_keys_key_rect(key, &r)) continue;
         /* Half of each gap belongs to the key beside it. */
         const bool sugg = key >= SEED_KEY_SUGG0;
-        const int gx = (sugg ? SUGG_GAPX : SEED_KEYS_KEY_GAP) / 2;
-        const int gy = (sugg ? SUGG_GAPY : SEED_KEYS_ROW_GAP) / 2;
+        const int gx = (sugg ? SEED_KEYS_SUGG_GAPX : SEED_KEYS_KEY_GAP) / 2;
+        const int gy = (sugg ? SEED_KEYS_SUGG_GAPY : SEED_KEYS_ROW_GAP) / 2;
         if (x >= r.x - gx && x < r.x + r.w + gx && y >= r.y - gy && y < r.y + r.h + gy) return key;
     }
     return -1;

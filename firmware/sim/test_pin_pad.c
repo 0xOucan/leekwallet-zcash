@@ -147,11 +147,14 @@ static void test_shuffle_uniformity(void)
 
 static void test_geometry(void)
 {
-    /* Keys >= 56 px tall, gaps >= 12 px, all on the panel, none overlap. */
+    /* Keys >= 56 px tall, gaps >= 12 px (portrait: 36 tall, 6 px), all on
+       the panel, none overlap. */
+    const int min_h = TOUCH_PANEL_SMALL ? 36 : 56, min_w = TOUCH_PANEL_SMALL ? 60 : 56;
+    const int min_gap = TOUCH_PANEL_SMALL ? 6 : 12;
     PinPadRect r[PIN_PAD_KEYS];
     for (int k = 0; k < PIN_PAD_KEYS; k++) {
         CHECK(pin_pad_key_rect(k, &r[k]));
-        CHECK(r[k].h >= 56 && r[k].w >= 56);
+        CHECK(r[k].h >= min_h && r[k].w >= min_w);
         CHECK(r[k].x >= 0 && r[k].y >= 0);
         CHECK(r[k].x + r[k].w <= PIN_PAD_PANEL_W && r[k].y + r[k].h <= PIN_PAD_PANEL_H);
     }
@@ -163,7 +166,7 @@ static void test_geometry(void)
                          : r[a].x >= r[b].x + r[b].w ? r[a].x - (r[b].x + r[b].w) : -1;
             const int gy = r[b].y >= r[a].y + r[a].h ? r[b].y - (r[a].y + r[a].h)
                          : r[a].y >= r[b].y + r[b].h ? r[a].y - (r[b].y + r[b].h) : -1;
-            CHECK(gx >= 12 || gy >= 12);
+            CHECK(gx >= min_gap || gy >= min_gap);
         }
     }
     /* Every key's centre hits it; gaps and the left panel's text hit nothing. */
@@ -174,12 +177,19 @@ static void test_geometry(void)
     }
     CHECK(pin_pad_hit(r[0].x + r[0].w + 5, r[0].y + 10) == -1);   /* gap */
     CHECK(pin_pad_hit(r[0].x + 10, r[0].y + r[0].h + 5) == -1);
-    CHECK(pin_pad_hit(50, 40) == -1);                             /* title */
-    CHECK(pin_pad_hit(-1, -1) == -1 && pin_pad_hit(479, 319) == -1);
+    CHECK(pin_pad_hit(PIN_PAD_LEFT_X + 10, PIN_PAD_TITLE_Y + 10) == -1);   /* title */
+    CHECK(pin_pad_hit(-1, -1) == -1 && pin_pad_hit(PIN_PAD_PANEL_W - 1, PIN_PAD_PANEL_H - 1) == -1);
+    CHECK(r[PIN_PAD_KEY_OK].x > r[PIN_PAD_KEY_DEL].x);
+    CHECK(r[PIN_PAD_KEY_OK].y == r[PIN_PAD_KEY_DEL].y);
+#if TOUCH_PANEL_SMALL
+    /* Portrait: Cancel at the top right, above the grid. */
+    CHECK(r[PIN_PAD_KEY_CANCEL].y + r[PIN_PAD_KEY_CANCEL].h < r[0].y);
+    CHECK(r[PIN_PAD_KEY_CANCEL].x > PIN_PAD_LEFT_X + PIN_PAD_LEFT_W);
+#else
     /* Cancel left, OK right, DEL and OK on the bottom row. */
     CHECK(r[PIN_PAD_KEY_CANCEL].x < r[PIN_PAD_KEY_DEL].x);
-    CHECK(r[PIN_PAD_KEY_OK].x > r[PIN_PAD_KEY_DEL].x);
-    CHECK(r[PIN_PAD_KEY_OK].y == r[PIN_PAD_KEY_DEL].y && r[PIN_PAD_KEY_OK].y == r[PIN_PAD_KEY_CANCEL].y);
+    CHECK(r[PIN_PAD_KEY_OK].y == r[PIN_PAD_KEY_CANCEL].y);
+#endif
 }
 
 static void type(PinPad *p, const char *digits)

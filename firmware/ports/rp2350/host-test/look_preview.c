@@ -21,6 +21,7 @@
 #include "scan-keys.h"
 #include "touch-list.h"
 #include "seed-flow.h"
+#include "seed-keys.h"
 #include "st7796.h"
 
 extern uint16_t fake_st7796_fb[ST7796_HEIGHT][ST7796_WIDTH];
@@ -226,6 +227,30 @@ int main(int argc, char **argv)
     seed_flow_begin(&seed);
     oled_st7796_draw_seed_flow(&seed, -1, 0, ST7796_HEIGHT);
     save("12-seed-count");
+
+    /* The seed keyboard with "ab" typed: letters dimmed past it, the words
+       that start with it offered. */
+    SeedKeys sk;
+    seed_keys_reset(&sk);
+    int word = -1;
+    seed_keys_press(&sk, SEED_KEY_LETTER('a'), &word);
+    seed_keys_press(&sk, SEED_KEY_LETTER('b'), &word);
+    seed_keys_press(&sk, SEED_KEY_LETTER('o'), &word);
+    oled_st7796_draw_seed_keys(&sk, "Word 3 of 12", -1, 0, ST7796_HEIGHT);
+    save("12b-seed-keys");
+    seed_keys_wipe(&sk);
+
+    /* The review: twelve words (not a real seed: made-up indices), the
+       checksum taken as good, IMPORT half held. */
+    seed_flow_begin(&seed);
+    seed.phase = SEED_FLOW_REVIEW;
+    seed.count = 12;
+    for (int i = 0; i < 12; i++) seed.words[i] = (uint16_t)(i * 157 + 3);
+    seed.checksum_ok = true;
+    seed.recheck[4] = true;
+    oled_st7796_draw_seed_flow(&seed, 500, 0, ST7796_HEIGHT);
+    save("12c-seed-review");
+    seed_flow_wipe(&seed);
 
 #if !TOUCH_PANEL_SMALL   /* the Scan screen has no portrait layout yet */
     /* The Scan screen: a made-up picture (a gradient with a code-like
