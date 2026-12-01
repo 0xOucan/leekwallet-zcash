@@ -1627,7 +1627,10 @@ static bool apply_zoom(uint8_t level)
     sensor_t *sensor = esp_camera_sensor_get();
     if (sensor != NULL && sensor->id.PID == GC2145_PID && sensor->set_reg != NULL &&
         FRAME_W == 320) {
-        return gc2145_zoom(sensor, level);
+        /* Only the widest window: every narrower one (2/3, 1/2, 1/1
+           subsampling) gave broken frames on the bench, while this one
+           decoded and signed. ZOOM stays at 1x here until a software zoom. */
+        return level == 0 && gc2145_zoom(sensor, 0);
     }
     if (sensor == NULL || sensor->set_res_raw == NULL || FRAME_W != 320) {
         return level == 0;
