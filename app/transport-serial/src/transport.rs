@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use crate::error::TransportError;
 use crate::wire::{encode_frame, FrameDecoder};
-use crate::{PortInfo, ESPRESSIF_VID};
+use crate::{likely_board, PortInfo};
 
 /// USB serial ports only.
 ///
@@ -30,11 +30,13 @@ pub fn list_ports() -> Result<Vec<PortInfo>, TransportError> {
         out.push(PortInfo {
             name: p.port_name,
             description,
-            likely_device: usb.vid == ESPRESSIF_VID,
+            likely_device: likely_board(usb.vid, Some(usb.pid)),
         });
     }
-    // Likely devices first, so a UI can default sensibly without guessing.
-    out.sort_by_key(|p| !p.likely_device);
+    // Likely devices first, so a UI can default sensibly without guessing;
+    // then by name, so the RP2350 board's protocol port (interface 0:
+    // ttyACM0 before ttyACM1, usbmodem…1 before …3) comes before its log.
+    out.sort_by(|a, b| b.likely_device.cmp(&a.likely_device).then_with(|| a.name.cmp(&b.name)));
     Ok(out)
 }
 

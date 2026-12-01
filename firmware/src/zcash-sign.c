@@ -359,7 +359,11 @@ const char *zcash_sign_strerror(int code)
         /* Short: the airgap screen shows 21 characters, an old app all of it. */
         case ZS_E_APP_OUTDATED:       return "Update your app";
         case ZSIGN_E_STATE:           return "no upload in progress";
+#ifdef ZCASH_PCZT_MAX_TEXT
+        case ZSIGN_E_TOO_LARGE:       return "PCZT over " ZCASH_PCZT_MAX_TEXT;
+#else
         case ZSIGN_E_TOO_LARGE:       return "PCZT too large";
+#endif
         case ZSIGN_E_OFFSET:          return "chunk out of order";
         case ZSIGN_E_HASH:            return "PCZT does not match its hash";
         case ZSIGN_E_INCOMPLETE:      return "upload incomplete";

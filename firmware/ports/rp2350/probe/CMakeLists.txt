@@ -1,0 +1,16 @@
+# LeekWallet RP2350 bring-up probe: identifies the board over USB serial.
+# No wallet, no seed, no flash writes.
+cmake_minimum_required(VERSION 3.13)
+set(PICO_BOARD pico2 CACHE STRING "")
+set(PICO_PLATFORM rp2350-arm-s CACHE STRING "")
+include($ENV{PICO_SDK_PATH}/external/pico_sdk_import.cmake)
+project(leek_rp2350_probe C CXX ASM)
+set(CMAKE_C_STANDARD 11)
+pico_sdk_init()
+add_executable(leek_probe probe.c)
+target_compile_options(leek_probe PRIVATE -Wall -Wextra)
+target_link_libraries(leek_probe pico_stdlib pico_unique_id pico_rand hardware_flash)
+pico_enable_stdio_usb(leek_probe 1)
+pico_enable_stdio_uart(leek_probe 0)
+pico_set_program_name(leek_probe "leek-rp2350-probe")
+pico_add_extra_outputs(leek_probe)

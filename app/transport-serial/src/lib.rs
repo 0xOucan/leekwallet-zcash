@@ -62,6 +62,19 @@ pub use android::{list_ports, UsbTransport};
 /// copy too many.
 pub const ESPRESSIF_VID: u16 = 0x303A;
 
+/// The RP2350 touch board (firmware/ports/rp2350/firmware): Raspberry Pi's
+/// VID with the pico-sdk's CDC PID, which any pico-sdk serial device also
+/// uses. Like the VID above it ranks a port and proves nothing. The board
+/// has two CDC ports: the protocol first (interface 0), its log second, so
+/// within one board the lower-named port is the one to open.
+pub const RASPBERRY_PI_VID: u16 = 0x2E8A;
+pub const LEEK_RP2350_PID: u16 = 0x0009;
+
+/// Whether a USB serial port with these IDs is worth offering first.
+pub fn likely_board(vid: u16, pid: Option<u16>) -> bool {
+    vid == ESPRESSIF_VID || (vid == RASPBERRY_PI_VID && pid == Some(LEEK_RP2350_PID))
+}
+
 /// One attached device, as far as a chooser needs to know it.
 ///
 /// `name` is the platform's own handle for the port — a `/dev/tty*` path on
@@ -72,6 +85,21 @@ pub const ESPRESSIF_VID: u16 = 0x303A;
 pub struct PortInfo {
     pub name: String,
     pub description: String,
-    /// True when the USB VID matches an Espressif device.
+    /// True when the USB IDs match a board (`likely_board`).
     pub likely_device: bool,
+}
+
+#[cfg(test)]
+mod likely_board_tests {
+    use super::*;
+
+    #[test]
+    fn ranks_both_boards() {
+        assert!(likely_board(0x303A, Some(0x1001)));
+        assert!(likely_board(0x303A, None));
+        assert!(likely_board(0x2E8A, Some(0x0009)));
+        assert!(!likely_board(0x2E8A, Some(0x000A)));
+        assert!(!likely_board(0x2E8A, None));
+        assert!(!likely_board(0x10C4, Some(0xEA60)));
+    }
 }

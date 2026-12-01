@@ -11,6 +11,7 @@
 #include "button.h"
 #include "leek-wallet.h"
 #include "board.h"
+#include "touch-list.h"
 
 /**
  * How many BIP44 accounts the device offers on its own screens (T45).
@@ -108,27 +109,10 @@ typedef enum {
     SCREEN_COUNT
 } screen_id_t;
 
-/**
- * How long BACK must be held on the home screen to lock the device.
- *
- * BACK on the home screen means "lock", and it used to mean it on a single
- * press -- the same press that leaves every other screen. One stray tap threw
- * away the session: the passphrase (which wallet_lock() zeroes), a temporary
- * seed, and the encrypted channel with it, so the user retyped a passphrase on
- * four buttons to get back where they were.
- *
- * A hold fixes that without making locking harder in the moment that matters.
- * Any hold past a few hundred milliseconds defeats an accidental press
- * outright, so the length is a matter of feel rather than of safety; three
- * seconds is deliberate without being a puzzle. The progress bar is not
- * decoration -- a hold with no feedback reads as a button that did not work,
- * and the user lets go.
- *
- * Only this path holds. Auto-lock is auto-lock: it is not a press, there is no
- * accident to prevent, and nobody is there to hold anything. The host's `lock`
- * is deliberate by construction. End Temp Seed already says what it does.
- */
-#define LOCK_HOLD_US 3000000
+/* LOCK_HOLD_US: how long BACK is held on the home screen to lock. In its
+ * own header so the touch layer (touch-ui.c), which cannot include this one,
+ * holds the padlock for exactly as long. */
+#include "lock-hold.h"
 
 /**
  * Screen interface - each screen implements these callbacks
@@ -394,5 +378,76 @@ void ui_sign_expire(void);
 
 SignOutcome ui_sign_outcome(void);
 void ui_sign_clear(void);
+
+/*
+ * ---------------------------------------------------------------------------
+ * Touch hand-off (touch boards only: LEEK_HAS_TOUCH; the host suite builds it
+ * too). The PIN and seed-word screens are written for the knob; on glass the
+ * board's loop draws its own native widget over them instead - the shuffled
+ * PIN pad (pin-pad.h) and the seed keyboard (seed-keys.h) - and hands the
+ * result back here, through the same screen code the knob drives, so the
+ * PIN checks, attempt counting, wipes and the checksum stay in one place.
+ *
+ * The loop, after each ui_render():
+ *
+ *   if (ui_touch_pin_screen(title)) -> show the pad (pin_pad_begin() once per
+ *      entry: on entering the screen and after every submit, since a wrong
+ *      PIN or a "Confirm PIN" step is a new entry with a new layout);
+ *      OK -> ui_touch_pin_submit(digits), then memzero(digits);
+ *      CANCEL -> ui_touch_pin_cancel().
+ *   else if (ui_touch_seed_screen(title)) -> run the seed flow (seed-flow.h:
+ *      count, words, review with the checksum, hold to import);
+ *      SEED_FLOW_IMPORT -> ui_touch_seed_import(flow.words, flow.count),
+ *      then seed_flow_wipe(); SEED_FLOW_CANCEL -> ui_touch_seed_cancel().
+ *   else the knob screen as it is, through touch-ui.h.
+ * ---------------------------------------------------------------------------
+ */
+/** True on a PIN entry screen (setup, unlock, change); `title` (22 bytes, may
+ *  be NULL) gets the step's title, "Enter PIN", "Confirm PIN"... */
+bool ui_touch_pin_screen(char title[22]);
+/** A whole PIN from the pad: typed into the screen and submitted with its
+ *  OK, so it costs an attempt exactly as the knob's does. Ignored off a PIN
+ *  screen, or if shorter than PIN_MIN_LENGTH. */
+void ui_touch_pin_submit(const char *digits);
+/** The pad's CANCEL: the typed digits are dropped and the screen's own way
+ *  out taken (unlock: back to the splash; change: Settings; setup: stays). */
+void ui_touch_pin_cancel(void);
+/** True on the import screen, whatever its state: the touch flow covers the
+ *  12/24 question too. `title` (22 bytes, may be NULL): "Import seed" or
+ *  "Temporary seed". */
+bool ui_touch_seed_screen(char title[22]);
+/** The flow's phrase, as BIP-39 word indices (12 or 24): committed into
+ *  MnemonicEntry word by word and finished as the knob finishes (checksum,
+ *  storage or the temporary seed). True if it was taken; false (bad words or
+ *  checksum, storage refused) leaves the import at its start. The caller
+ *  wipes its copy either way. */
+bool ui_touch_seed_import(const uint16_t *words, int n);
+/** The flow's EXIT: wiped, back to the main menu. */
+void ui_touch_seed_cancel(void);
+
+/* ---------------------------------------------------------------------------
+ * Touch lists (touch-list.h)
+ *
+ * A touch board draws the main menu, Settings and the value pickers as
+ * phone-style lists. After each ui_render():
+ *
+ *   if (ui_touch_list(&list)) -> draw it; a tapped row -> ui_touch_list_tap(),
+ *      "<" -> ui_touch_list_back(), a slider -> ui_touch_list_slider();
+ *   else the screens above, or the knob screen through touch-ui.h.
+ * ---------------------------------------------------------------------------
+ */
+/** True if the screen is a list; `out` gets its rows. */
+bool ui_touch_list(TouchList *out);
+/** Row `row` of the last ui_touch_list() tapped: opened, flipped or chosen. */
+void ui_touch_list_tap(int row);
+/** The back arrow: a picker back to Settings, Settings to the menu. */
+void ui_touch_list_back(void);
+/** The slider moved to `value` (live), or was let go there (`done`). */
+void ui_touch_list_slider(int value, bool done);
+/**
+ * The buttons beside a full-screen QR (touch-ui.h TouchQrKeys): `back` for
+ * CANCEL, `ok` for ACCEPT (NULL: none), `steps` for UP/DOWN arrows.
+ */
+void ui_touch_qr_keys(const char **back, const char **ok, bool *steps);
 
 #endif /* UI_H */

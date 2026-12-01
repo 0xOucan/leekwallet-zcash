@@ -243,7 +243,7 @@ splash-frames: $(BUILD)/test_splash
 
 # SD airgap signing: a PCZT on a directory "card", both real backends.
 $(BUILD)/test_sd_sign: CFLAGS += -DAES_VAR
-$(BUILD)/test_sd_sign: test_sd_sign.c ../src/sd-sign.c ../src/sdcard.c ../src/zcash-sign.c \
+$(BUILD)/test_sd_sign: test_sd_sign.c ../src/sd-sign.c ../src/zsig-encode.c ../src/sdcard.c ../src/zcash-sign.c \
                        ../src/zcash-worker.c ../../vectors/pczt_vectors.h esp_stubs.c host_stubs.c \
                        $(ZSIGN)/platform/zsign_platform_host.c $(VAULT_SRC) $(VAULT_CRYPTO) \
                        $(ZSIGN)/target/release/libzsign_rust.a $(BUILD)/libzsign_c.a | $(BUILD)
@@ -523,7 +523,7 @@ UI_SRC := esp_stubs.c host_stubs.c fake_wallet.c \
                   ../src/zcash-addrcheck.c \
                   ../src/zcash-meta.c fake_zcash.c \
                   ../src/pin.c ../src/mnemonic-entry.c $(CRYPTO)/blake2b.c \
-                  ../src/sd-seed.c ../src/sdcard.c ../src/zkv.c ../src/sd-sign.c \
+                  ../src/sd-seed.c ../src/sdcard.c ../src/zkv.c ../src/sd-sign.c ../src/zsig-encode.c \
                   ../src/zcash-sign.c ../src/zcash-worker.c $(ZSIGN)/platform/zsign_platform_host.c \
                   $(CRYPTO)/aes/aesgcm.c $(CRYPTO)/aes/aescrypt.c $(CRYPTO)/aes/aeskey.c \
                   $(CRYPTO)/aes/aestab.c $(CRYPTO)/aes/gf128mul.c \
@@ -611,7 +611,7 @@ $(BUILD)/test_vault_migrate: test_vault_migrate.c esp_stubs.c host_stubs.c \
 PROTOCOL_SRC := test_protocol.c esp_stubs.c host_stubs.c fake_usb.c fake_wallet.c fake_zcash.c \
                 ../src/zcash-sign.c ../src/zcash-worker.c $(ZSIGN)/platform/zsign_platform_host.c \
                 ../src/zcash-meta.c ../src/zcash-fp.c ../src/zcash-storage.c $(CRYPTO)/blake2b.c \
-                ../src/sd-sign.c ../src/sdcard.c \
+                ../src/sd-sign.c ../src/zsig-encode.c ../src/sdcard.c \
                 ../src/protocol.c ../src/cbor.c ../src/session.c ../src/pin.c \
                 ../src/ble-chunk.c ../src/ble.c ../src/ble-name.c ../src/transport.c ../src/entropy.c \
                 ../src/airgap.c ../src/ur-decoder.c ../src/ur-encoder.c ../src/ur.c \
@@ -772,3 +772,34 @@ clean:
 	rm -rf $(BUILD)
 
 .PHONY: all test asan fuzz conformance clean zdev splash-frames screens
+
+# Touch input for the knob-driven UI (the RP2350 touch board): taps on rows,
+# swipes, the Back/OK footer, and the guard on approval screens.
+TESTS += test_touch_ui
+all: $(BUILD)/test_touch_ui
+$(BUILD)/test_touch_ui: test_touch_ui.c ../src/touch-ui.c ../src/touch-ui.h ../src/lock-hold.h | $(BUILD)
+	$(CC) $(CFLAGS) -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -DLEEK_HOST_TEST -DLEEK_BOARD_RP2350T=1 -o $@ $(filter %.c,$^)
+
+# The footer hints on the touch board: the knob's words, read as buttons.
+TESTS += test_hints_touch
+all: $(BUILD)/test_hints_touch
+$(BUILD)/test_hints_touch: test_hints.c ../src/hints.h ../src/board.h ../src/boards/rp2350t.h | $(BUILD)
+	$(CC) $(CFLAGS) -DLEEK_BOARD_RP2350T -o $@ $(filter %.c,$^)
+
+# The touch board's own widgets, pure, under the sanitizers and -Werror: the
+# shuffled PIN pad (uniformity against a fake RNG, the wipe) and the seed-word
+# keyboard (prefix filtering, every BIP-39 word reachable).
+TOUCH_WIDGET_FLAGS := -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -DLEEK_HOST_TEST
+TESTS += test_pin_pad test_seed_keys
+all: $(BUILD)/test_pin_pad $(BUILD)/test_seed_keys
+$(BUILD)/test_pin_pad: test_pin_pad.c ../src/pin-pad.c ../src/pin-pad.h $(CRYPTO)/memzero.c | $(BUILD)
+	$(CC) $(CFLAGS) $(TOUCH_WIDGET_FLAGS) -o $@ $(filter %.c,$^)
+$(BUILD)/test_seed_keys: test_seed_keys.c ../src/seed-keys.c ../src/seed-keys.h $(CRYPTO)/bip39_english.c $(CRYPTO)/memzero.c | $(BUILD)
+	$(CC) $(CFLAGS) $(TOUCH_WIDGET_FLAGS) -o $@ $(filter %.c,$^)
+
+# The touch seed flow: count, words (auto-advance), review with the checksum
+# (against trezor-crypto's mnemonic_check), edit from review, hold to import.
+TESTS += test_seed_flow
+all: $(BUILD)/test_seed_flow
+$(BUILD)/test_seed_flow: test_seed_flow.c host_stubs.c ../src/seed-flow.c ../src/seed-flow.h ../src/seed-keys.c ../src/seed-keys.h ../src/touch-ui.h $(CRYPTO_SRC) | $(BUILD)
+	$(CC) $(CFLAGS) $(TOUCH_WIDGET_FLAGS) -o $@ $(filter %.c,$^)

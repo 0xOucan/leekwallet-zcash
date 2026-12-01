@@ -1,0 +1,17 @@
+# LeekWallet RP2350 bring-up probe 2: I2C scan, LCD, touch, PWR key.
+# No wallet, no seed, no flash writes.
+cmake_minimum_required(VERSION 3.13)
+set(PICO_BOARD_HEADER_DIRS ${CMAKE_CURRENT_LIST_DIR}/../boards)
+set(PICO_BOARD waveshare_rp2350_touch_lcd_3_5_c CACHE STRING "")
+set(PICO_PLATFORM rp2350-arm-s CACHE STRING "")
+include($ENV{PICO_SDK_PATH}/external/pico_sdk_import.cmake)
+project(leek_rp2350_probe2 C CXX ASM)
+set(CMAKE_C_STANDARD 11)
+pico_sdk_init()
+add_executable(leek_probe2 probe2.c)
+target_compile_options(leek_probe2 PRIVATE -Wall -Wextra)
+target_link_libraries(leek_probe2 pico_stdlib pico_unique_id hardware_i2c hardware_spi hardware_pwm)
+pico_enable_stdio_usb(leek_probe2 1)
+pico_enable_stdio_uart(leek_probe2 0)
+pico_set_program_name(leek_probe2 "leek-rp2350-probe2")
+pico_add_extra_outputs(leek_probe2)

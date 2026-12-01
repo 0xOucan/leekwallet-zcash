@@ -13,7 +13,14 @@
 #ifndef LEEK_HOST_TEST
 #include "esp_random.h"
 #include "esp_log.h"
+#ifdef LEEK_HW_RNG_HOOKS
+/* A port whose hardware RNG is not esp_random() behind the bootloader window
+ * (the RP2350: ports/rp2350/compat/include/leek_hw_rng.h) opens its own
+ * source and reports, on close, whether every raw sample was healthy. */
+#include "leek_hw_rng.h"
+#else
 #include "bootloader_random.h"
+#endif
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 static const char *TAG = "entropy";
@@ -517,11 +524,22 @@ bool entropy_fill(uint8_t *buf, size_t len)
      * bootloader RNG (SAR ADC noise) for the duration. It must not be enabled
      * while Wi-Fi/BT owns the ADC, hence the rf_active flag.
      */
+#ifdef LEEK_HW_RNG_HOOKS
+    EntropyResult src = leek_hw_rng_open();
+    if (src != ENTROPY_OK) {
+        last_result = src;
+        gate_lock_give();
+        memzero(buf, len);
+        ESP_LOGE(TAG, "HARDWARE RNG UNAVAILABLE: %s - refusing", entropy_result_str(src));
+        return false;
+    }
+#else
     bool bootloader_rng = false;
     if (!rf_is_active()) {
         bootloader_random_enable();
         bootloader_rng = true;
     }
+#endif
 
     /* Deep check first, inside the same enable window as the draw it vouches
      * for. Checking the source after handing the caller its bytes would be
@@ -538,9 +556,17 @@ bool entropy_fill(uint8_t *buf, size_t len)
         esp_fill_random(buf, len);
     }
 
+#ifdef LEEK_HW_RNG_HOOKS
+    /* The port's verdict on the raw samples behind both draws above. */
+    EntropyResult raw = leek_hw_rng_close();
+    if (deep == ENTROPY_OK && raw != ENTROPY_OK) {
+        deep = raw;
+    }
+#else
     if (bootloader_rng) {
         bootloader_random_disable();
     }
+#endif
 
     if (deep != ENTROPY_OK) {
         last_result = deep;
@@ -640,16 +666,24 @@ void entropy_dump_for_analysis(size_t bytes)
      * radio, which is the one thing Espressif documents as unsafe. If a radio
      * goes down mid-dump, disable() is called for a window this function never
      * opened, turning the bootloader RNG off for whoever did. */
+#ifndef LEEK_HW_RNG_HOOKS
     bool bootloader_rng = false;
     if (!rf_is_active()) {
         bootloader_random_enable();
         bootloader_rng = true;
     }
+#endif
 
     uint8_t chunk[32];
     char    hex[65];
     for (size_t done = 0; done < bytes; done += sizeof(chunk)) {
+#ifdef LEEK_HW_RNG_HOOKS
+        /* Raw samples: conditioned output looks random whatever the source
+         * did, which is what this dump exists to find out. */
+        leek_hw_rng_raw(chunk, sizeof(chunk));
+#else
         esp_fill_random(chunk, sizeof(chunk));
+#endif
         for (size_t i = 0; i < sizeof(chunk); i++) {
             static const char *d = "0123456789abcdef";
             hex[i * 2]     = d[chunk[i] >> 4];
@@ -659,9 +693,11 @@ void entropy_dump_for_analysis(size_t bytes)
         printf("%s\n", hex);
     }
 
+#ifndef LEEK_HW_RNG_HOOKS
     if (bootloader_rng) {
         bootloader_random_disable();
     }
+#endif
 
     gate_lock_give();
     ESP_LOGW(TAG, "=== END RNG DUMP ===");

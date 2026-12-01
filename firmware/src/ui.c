@@ -80,6 +80,9 @@
 #include "esp_random.h"
 #include "nvs.h"
 #include "nvs_flash.h"
+#if LEEK_HAS_TOUCH && !defined(LEEK_HOST_TEST)
+#include "touch-board.h"   /* ports/rp2350/firmware */
+#endif
 
 /* For WiFi/BLE/USB testing - conditionally included */
 #ifdef CONFIG_ESP_WIFI_ENABLED
@@ -952,6 +955,17 @@ static int64_t  last_activity_us = 0;
 /* Settings > Preview: only where there is a viewfinder to set. */
 #ifndef UI_HAS_PREVIEW_SETTING
 #define UI_HAS_PREVIEW_SETTING (BOARD_HAS_SPI_PANEL && LEEK_HAS_CAMERA)
+#endif
+
+/* Stop the camera while a scanned PCZT is checked: where the camera's
+   buffers are in internal RAM (the RP2350, no PSRAM), the check and the
+   unlock need that heap back. */
+#ifndef SCAN_STOP_FOR_CHECK
+#  if defined(LEEK_PLATFORM_RP2350) && LEEK_PLATFORM_RP2350
+#    define SCAN_STOP_FOR_CHECK 1
+#  else
+#    define SCAN_STOP_FOR_CHECK 0
+#  endif
 #endif
 
 /* The backlight, an index into backlight-level.h's table. Not secret. */
@@ -2250,6 +2264,58 @@ static void screen_pin_change_on_button(button_id_t btn)
     ui_invalidate();
 }
 
+#if LEEK_HAS_TOUCH || defined(LEEK_HOST_TEST)
+/* The touch hand-off (ui.h): a whole PIN from the shuffled pad. */
+#include "pin-pad.h"
+_Static_assert(PIN_PAD_MAX_LEN == PIN_MAX_LENGTH, "pin-pad.h and pin.h disagree");
+
+bool ui_touch_pin_screen(char title[22])
+{
+    const char *t;
+    switch (current_screen) {
+        case SCREEN_PIN_SETUP:  t = pin_confirm_mode ? "Confirm PIN" : "Set New PIN"; break;
+        case SCREEN_PIN_UNLOCK: t = "Enter PIN"; break;
+        case SCREEN_PIN_CHANGE:
+            t = pin_change_phase == PIN_CHANGE_CURRENT ? "Current PIN"
+              : pin_change_phase == PIN_CHANGE_NEW     ? "New PIN" : "Confirm PIN";
+            break;
+        default: return false;
+    }
+    if (title) snprintf(title, 22, "%s", t);
+    return true;
+}
+
+void ui_touch_pin_submit(const char *digits)
+{
+    if (!digits || !ui_touch_pin_screen(NULL)) return;
+    pin_entry_reset();
+    for (size_t i = 0; digits[i] && i < PIN_MAX_LENGTH; i++) {
+        if (digits[i] < '0' || digits[i] > '9') {
+            pin_entry_reset();
+            return;
+        }
+        pin_entry_add_digit(digits[i] - '0');
+    }
+    if (!pin_can_submit()) {
+        pin_entry_reset();
+        return;
+    }
+    /* The screen's own submit, as the knob reaches it: OK selected, ACCEPT. */
+    current_digit = PIN_OPTION_SUBMIT;
+    ui_handle_button(BUTTON_ACCEPT);
+    /* Whatever the screen kept (a first entry to confirm), the field itself
+     * is never left holding the PIN. */
+    pin_entry_reset();
+}
+
+void ui_touch_pin_cancel(void)
+{
+    if (!ui_touch_pin_screen(NULL)) return;
+    pin_entry_reset();
+    ui_handle_button(BUTTON_CANCEL);   /* nothing to delete: the way out */
+}
+#endif
+
 /* ============================================================================
  * Main Menu Screen
  * ============================================================================ */
@@ -2324,6 +2390,7 @@ static void screen_main_menu_render(void)
         start = menu_item_count - 3;
     }
     if (start < 0) start = 0;
+    oled_set_scroll(start, 3, menu_item_count);   /* a touch panel's scrollbar */
 
     for (int i = 0; i < 3 && (start + i) < menu_item_count; i++) {
         int item_idx = start + i;
@@ -2644,6 +2711,8 @@ static void screen_lock_hold_render(void)
     oled_draw_string_centered(0, "Lock device");
     oled_draw_string_centered(2, HINT_KEEP_HOLDING);
     oled_draw_string_centered(4, bar);
+    /* A touch panel draws a big padlock filling instead of the bar. */
+    oled_set_lock_hold((int)((held * 1000) / LOCK_HOLD_US));
     oled_draw_string_centered(6, "Let go to cancel");
 }
 
@@ -2921,6 +2990,7 @@ static void screen_wallet_select_render(void)
             start = status.wallet_count - 3;
         }
         if (start < 0) start = 0;
+        oled_set_scroll(start, 3, (int)status.wallet_count);
 
         for (int i = 0; i < 3 && (start + i) < status.wallet_count; i++) {
             int idx = start + i;
@@ -3347,6 +3417,56 @@ static void screen_mnemonic_entry_on_button(button_id_t btn)
     ui_invalidate();
 }
 
+#if LEEK_HAS_TOUCH || defined(LEEK_HOST_TEST)
+/* The touch hand-off (ui.h): the whole phrase from seed-flow.h, committed a
+ * word at a time through the same MnemonicEntry and finish as the knob. */
+bool ui_touch_seed_screen(char title[22])
+{
+    if (current_screen != SCREEN_MNEMONIC_ENTRY) return false;
+    if (title) snprintf(title, 22, "%s", entry_is_temporary ? "Temporary seed" : "Import seed");
+    return true;
+}
+
+bool ui_touch_seed_import(const uint16_t *words, int n)
+{
+    if (!words || !ui_touch_seed_screen(NULL) || (n != 12 && n != 24)) return false;
+    entry_error[0] = '\0';
+    entry_length_choice = n;
+    entry_choosing_length = false;
+    mnemonic_entry_reset(&entry, n);
+    MnemonicEntryResult r = MNEMONIC_ENTRY_CONTINUE;
+    for (int i = 0; i < n; i++) {
+        r = words[i] < BIP39_WORD_COUNT
+                ? mnemonic_entry_commit_word(&entry, BIP39_WORDLIST_ENGLISH[words[i]])
+                : MNEMONIC_ENTRY_CONTINUE;
+        if (r == MNEMONIC_ENTRY_CONTINUE) break;   /* not a word: refused */
+    }
+    bool ok = false;
+    if (r == MNEMONIC_ENTRY_ALL_DONE) {
+        mnemonic_entry_finish();   /* checksum, storage; always clears entry */
+        ok = entry_error[0] == '\0';
+    } else {
+        mnemonic_entry_clear(&entry);
+    }
+    if (!ok) {
+        /* Back to the start of the import, as after the knob's bad sum. */
+        entry_choosing_length = true;
+        mnemonic_entry_reset(&entry, entry_length_choice);
+    }
+    ui_invalidate();
+    return ok;
+}
+
+void ui_touch_seed_cancel(void)
+{
+    if (!ui_touch_seed_screen(NULL)) return;
+    mnemonic_entry_clear(&entry);
+    entry_choosing_length = true;
+    mnemonic_entry_reset(&entry, entry_length_choice);
+    ui_set_screen(SCREEN_MAIN_MENU);   /* as CANCEL on the knob's 12/24 question */
+}
+#endif
+
 /* ============================================================================
  * Settings Screen
  * ============================================================================ */
@@ -3452,6 +3572,7 @@ static void screen_settings_render(void)
         start = SETTINGS_ITEMS - 3;
     }
     if (start < 0) start = 0;
+    oled_set_scroll(start, 3, SETTINGS_ITEMS);
 
     for (int i = 0; i < 3 && (start + i) < SETTINGS_ITEMS; i++) {
         int item_idx = start + i;
@@ -3721,6 +3842,244 @@ static void screen_settings_on_button(button_id_t btn)
     }
 
     ui_invalidate();
+}
+
+/* ============================================================================
+ * Touch lists (touch-list.h): the menus and Settings as phone-style lists
+ * ============================================================================
+ *
+ * A touch board draws these screens itself (rows that open on a tap, a back
+ * arrow, drag scrolling) and calls back here. Every action goes through the
+ * code the knob drives, so storage, logging and the guards stay in one place;
+ * what is new is the pickers, which replace values that cycled one press at
+ * a time (Account 0-9, Network, Auto-lock) with a list to choose from, and
+ * the backlight as a slider.
+ */
+typedef enum {
+    TOUCH_PICK_NONE,
+    TOUCH_PICK_ACCOUNT,
+    TOUCH_PICK_NETWORK,
+    TOUCH_PICK_AUTOLOCK,
+    TOUCH_PICK_BRIGHTNESS,
+} TouchPicker;
+static TouchPicker touch_picker;
+/* List row -> menu index, SettingsAction or choice; -1 for a heading. */
+static int touch_map[TOUCH_LIST_MAX];
+
+static TouchItem *touch_add(TouchList *l, uint8_t kind, const char *label, int map)
+{
+    if (l->n >= TOUCH_LIST_MAX) return NULL;
+    TouchItem *it = &l->item[l->n];
+    memset(it, 0, sizeof *it);
+    it->kind = kind;
+    snprintf(it->label, sizeof it->label, "%s", label);
+    touch_map[l->n++] = map;
+    return it;
+}
+
+static void touch_settings_list(TouchList *l)
+{
+    TouchItem *it;
+    l->id = 20;
+    snprintf(l->title, sizeof l->title, "Settings");
+    touch_add(l, TOUCH_ITEM_SECTION, "Wallet", -1);
+    touch_add(l, TOUCH_ITEM_NAV, "Show Seed", SET_SHOW_SEED);
+    touch_add(l, TOUCH_ITEM_NAV, "New Wallet", SET_NEW_WALLET);
+    touch_add(l, TOUCH_ITEM_NAV, "Import Wallet", SET_IMPORT_WALLET);
+    touch_add(l, TOUCH_ITEM_NAV, "Passphrase", SET_PASSPHRASE);
+    if ((it = touch_add(l, TOUCH_ITEM_NAV, "Account", SET_ACCOUNT)))
+        snprintf(it->value, sizeof it->value, "#%u", (unsigned)hd_account);
+    if ((it = touch_add(l, TOUCH_ITEM_NAV, "Network", SET_NETWORK)))
+        snprintf(it->value, sizeof it->value, "%s", zcash_network ? "Testnet" : "Mainnet");
+    touch_add(l, TOUCH_ITEM_SECTION, "Device", -1);
+#if UI_COLOR_CODE
+    if (color_panel() && (it = touch_add(l, TOUCH_ITEM_NAV, "Brightness", SET_BRIGHTNESS)))
+        bl_level_label(backlight_level, it->value, sizeof it->value);
+#endif
+#if UI_HAS_PREVIEW_SETTING
+    if ((it = touch_add(l, TOUCH_ITEM_SWITCH, "True preview", SET_PREVIEW)))
+        it->on = camera_preview_true_exposure();
+#endif
+    if ((it = touch_add(l, TOUCH_ITEM_NAV, "Auto-lock", SET_AUTOLOCK)))
+        snprintf(it->value, sizeof it->value, "%s", lock_timeout_label(lock_timeout_choice));
+    if ((it = touch_add(l, TOUCH_ITEM_SWITCH, "Word blocks", SET_ENTRY_STYLE)))
+        it->on = mnemonic_entry_blocks_enabled();
+    touch_add(l, TOUCH_ITEM_NAV, "Change PIN", SET_CHANGE_PIN);
+#if UI_HAS_SE_BACKUP
+    touch_add(l, TOUCH_ITEM_NAV, "Secure element", SET_SECURE_ELEMENT);
+#endif
+#if LEEK_HAS_BLE
+    if ((it = touch_add(l, TOUCH_ITEM_ACTION, "Link", SET_TRANSPORT)))
+        snprintf(it->value, sizeof it->value, "%s", transport_label(transport_get()));
+    touch_add(l, TOUCH_ITEM_NAV, "BLE Name", SET_BLE_NAME);
+#endif
+    touch_add(l, TOUCH_ITEM_ACTION, "USB HID Test", SET_USB);
+    touch_add(l, TOUCH_ITEM_SECTION, "Danger zone", -1);
+    if ((it = touch_add(l, TOUCH_ITEM_NAV, "Wipe Device", SET_WIPE))) it->danger = true;
+}
+
+void ui_touch_qr_keys(const char **back, const char **ok, bool *steps)
+{
+    *back = "BACK";
+    *ok = NULL;
+    *steps = false;
+    switch (current_screen) {
+    case SCREEN_SHOW_ADDRESS:
+        /* OK the address as text, the arrows the other pages: the
+           transparent address is past the unified one. */
+        *ok = "TEXT";
+        *steps = true;
+        break;
+    case SCREEN_QR_OUT:
+        *back = "DONE";
+        break;
+    default:
+        break;
+    }
+}
+
+bool ui_touch_list(TouchList *l)
+{
+    if (l == NULL) return false;
+    if (current_screen != SCREEN_SETTINGS) touch_picker = TOUCH_PICK_NONE;
+    memset(l, 0, sizeof *l);
+    if (current_screen == SCREEN_MAIN_MENU) {
+        menu_rebuild();
+        l->id = 10;
+        snprintf(l->title, sizeof l->title, "LeekWallet");
+        l->root = true;
+        l->lock = true;
+        for (int i = 0; i < menu_item_count; i++) {
+            touch_add(l, TOUCH_ITEM_NAV, menu_action_label(menu_actions[i]), i);
+        }
+        return true;
+    }
+    if (current_screen != SCREEN_SETTINGS) return false;
+    TouchItem *it;
+    switch (touch_picker) {
+    case TOUCH_PICK_ACCOUNT:
+        l->id = 30;
+        snprintf(l->title, sizeof l->title, "Account");
+        for (int i = 0; i < HD_ACCOUNT_COUNT; i++) {
+            char name[16];
+            snprintf(name, sizeof name, "Account %d", i);
+            if ((it = touch_add(l, TOUCH_ITEM_CHOICE, name, i))) it->on = (uint32_t)i == hd_account;
+        }
+        return true;
+    case TOUCH_PICK_NETWORK:
+        l->id = 31;
+        snprintf(l->title, sizeof l->title, "Network");
+        if ((it = touch_add(l, TOUCH_ITEM_CHOICE, "Mainnet", 0))) it->on = !zcash_network;
+        if ((it = touch_add(l, TOUCH_ITEM_CHOICE, "Testnet", 1))) it->on = zcash_network;
+        return true;
+    case TOUCH_PICK_AUTOLOCK:
+        l->id = 32;
+        snprintf(l->title, sizeof l->title, "Auto-lock");
+        for (int i = 0; i < (int)LOCK_TIMEOUT_COUNT; i++) {
+            if ((it = touch_add(l, TOUCH_ITEM_CHOICE, lock_timeout_label(i), i)))
+                it->on = i == lock_timeout_choice;
+        }
+        return true;
+#if UI_COLOR_CODE
+    case TOUCH_PICK_BRIGHTNESS:
+        l->id = 33;
+        snprintf(l->title, sizeof l->title, "Brightness");
+        touch_add(l, TOUCH_ITEM_SLIDER, "Screen", 0);
+        l->slider_value = backlight_level;
+        l->slider_max = BL_LEVEL_COUNT - 1;
+        bl_level_label(backlight_level, l->slider_text, sizeof l->slider_text);
+        return true;
+#endif
+    default:
+        touch_settings_list(l);
+        return true;
+    }
+}
+
+void ui_touch_list_tap(int row)
+{
+    if (row < 0 || row >= TOUCH_LIST_MAX) return;
+    const int m = touch_map[row];
+    if (m < 0) return;
+    lock_note_activity();
+    if (current_screen == SCREEN_MAIN_MENU) {
+        if (m >= menu_item_count) return;
+        menu_selection = m;
+        screen_main_menu_on_button(BUTTON_ACCEPT);
+        return;
+    }
+    if (current_screen != SCREEN_SETTINGS) return;
+    switch (touch_picker) {
+    case TOUCH_PICK_ACCOUNT:
+        hd_account_set((uint32_t)m);
+        ESP_LOGI(TAG, "Account %u selected", (unsigned)hd_account);
+        touch_picker = TOUCH_PICK_NONE;
+        break;
+    case TOUCH_PICK_NETWORK:
+        if ((m != 0) != (zcash_network != 0)) zcash_network_toggle();
+        ESP_LOGI(TAG, "Network: %s", zcash_network ? "testnet" : "mainnet");
+        touch_picker = TOUCH_PICK_NONE;
+        break;
+    case TOUCH_PICK_AUTOLOCK:
+        lock_timeout_choice = m;
+        lock_timeout_save();
+        ESP_LOGI(TAG, "Auto-lock set to %s", lock_timeout_label(lock_timeout_choice));
+        touch_picker = TOUCH_PICK_NONE;
+        break;
+    case TOUCH_PICK_BRIGHTNESS:
+        break;   /* the slider reports through ui_touch_list_slider() */
+    default:
+        switch ((SettingsAction)m) {
+        case SET_ACCOUNT:    touch_picker = TOUCH_PICK_ACCOUNT;    break;
+        case SET_NETWORK:    touch_picker = TOUCH_PICK_NETWORK;    break;
+        case SET_AUTOLOCK:   touch_picker = TOUCH_PICK_AUTOLOCK;   break;
+#if UI_COLOR_CODE
+        case SET_BRIGHTNESS: touch_picker = TOUCH_PICK_BRIGHTNESS; break;
+#endif
+        default:
+            /* Switches and the rest: what the knob's OK does on that row. */
+            settings_selection = m;
+            screen_settings_on_button(BUTTON_ACCEPT);
+            return;
+        }
+        break;
+    }
+    ui_invalidate();
+}
+
+void ui_touch_list_back(void)
+{
+    lock_note_activity();
+    if (current_screen == SCREEN_SETTINGS && touch_picker != TOUCH_PICK_NONE) {
+        touch_picker = TOUCH_PICK_NONE;
+        ui_invalidate();
+        return;
+    }
+    if (current_screen == SCREEN_SETTINGS) {
+        ui_set_screen(SCREEN_MAIN_MENU);
+    }
+}
+
+void ui_touch_list_slider(int value, bool done)
+{
+#if UI_COLOR_CODE
+    if (current_screen != SCREEN_SETTINGS || touch_picker != TOUCH_PICK_BRIGHTNESS) return;
+    lock_note_activity();
+    if (value < 0) value = 0;
+    if (value > BL_LEVEL_COUNT - 1) value = BL_LEVEL_COUNT - 1;
+    backlight_level = (uint8_t)value;
+    backlight_show(backlight_level);
+    if (done) {
+        backlight_save();
+        char pct[8];
+        bl_level_label(backlight_level, pct, sizeof pct);
+        ESP_LOGI(TAG, "Screen backlight %s (level %u)", pct, (unsigned)backlight_level);
+    }
+    ui_invalidate();
+#else
+    (void)value;
+    (void)done;
+#endif
 }
 
 /* ============================================================================
@@ -5602,12 +5961,22 @@ static void scan_handle(const char *ur, size_t len)
             const zs_summary *summary = NULL;
             snprintf(scan_status, sizeof scan_status, "Checking...");
             ui_render();
+#if SCAN_STOP_FOR_CHECK
+            /* No PSRAM: the camera's ~216 KB of internal RAM goes back
+               before the unlock and the PCZT check need the heap. */
+            camera_stop();
+#endif
             int rc = ensure_wallet_unlocked()
                          ? airgap_load_pczt(hd_account, zcash_network, &summary)
                          : ZSIGN_E_LOCKED;
             button_drain();
             if (rc != 0 || !summary) {
+                ESP_LOGW(TAG, "scanned PCZT refused: %d (%s)", rc, zcash_sign_strerror(rc));
                 snprintf(scan_status, sizeof scan_status, "%.21s", zcash_sign_strerror(rc));
+#if SCAN_STOP_FOR_CHECK
+                /* Still on the Scan screen: the camera again, for a retry. */
+                if (camera_start()) camera_set_accept_any(scan_for_address);
+#endif
                 break;
             }
             zsign_summary = summary;
@@ -7932,7 +8301,13 @@ void ui_render(void)
         screens[current_screen]->render();
     }
     /* Screens draw into the buffer; the panel changes exactly once, here. */
+#if LEEK_HAS_TOUCH && !defined(LEEK_HOST_TEST)
+    /* Or the native PIN pad or seed flow over a PIN or seed screen, unless
+     * the wrong-network notice is on top (touch-board.h). */
+    touch_board_flush(wrong_network_until_us != 0);
+#else
     oled_flush();
+#endif
     needs_render = false;
 }
 
@@ -8101,6 +8476,16 @@ void ui_task(void *pvParameters)
         const TickType_t wait = ui_wait_ticks();
         if (xQueueReceive(queue, &event, wait) == pdTRUE) {
             lock_note_activity();
+#if LEEK_HAS_TOUCH && !defined(LEEK_HOST_TEST)
+            if (event.id == BUTTON_NONE) {
+                /* The touch task's wake-up: its samples are turned into
+                 * events, PIN pad keys or seed-flow touches here, on this
+                 * task (ports/rp2350/firmware/touch-board.h). A finger on
+                 * the glass is someone at the device, as a press is. */
+                pin_idle_since_us = esp_timer_get_time();
+                touch_board_service();
+            } else
+#endif
             ui_handle_button(event.id);
         } else if (lock_check_timeout()) {
             /* Just locked; fall through to render the unlock screen. */

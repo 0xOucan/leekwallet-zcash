@@ -67,6 +67,17 @@ const char *oled_core_qr_caption(void);
  *  last clear. Colour panels only. */
 bool oled_core_qr_fill(void);
 
+/** What oled_set_scroll() said since the last clear; total 0 if nothing.
+ *  Touch boards only (LEEK_HAS_TOUCH): everywhere else always total 0. */
+typedef struct {
+    int top, visible, total;
+} OledScroll;
+OledScroll oled_core_scroll(void);
+
+/** What oled_set_lock_hold() said since the last clear, or -1. Touch boards
+ *  only; everywhere else always -1. */
+int oled_core_lock_hold(void);
+
 /** Five columns of a 5x7 glyph, bit 0 the top row. Unprintables render blank. */
 const uint8_t *font_5x7_glyph(char c);
 
