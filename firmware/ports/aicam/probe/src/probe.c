@@ -29,6 +29,7 @@
 #include "driver/i2c_master.h"
 #include "driver/spi_master.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -249,14 +250,28 @@ static void pattern(void)
     fill(W - 44, 4, 40, 40, GREEN);
     fill(4, H - 44, 40, 40, BLUE);
     fill(W - 44, H - 44, 40, 40, WHITE);
+    /* Calibration targets: a cross at each, tapped once in turn. */
+    if (!landscape) {
+        static const int tx[5] = {30, 210, 30, 210, 120}, ty[5] = {30, 30, 254, 254, 142};
+        for (int i = 0; i < 5; i++) {
+            fill(tx[i] - 12, ty[i] - 1, 25, 3, PINK);
+            fill(tx[i] - 1, ty[i] - 12, 3, 25, PINK);
+        }
+    }
 }
 
 /* ---- CST816S ------------------------------------------------------------ */
 
+static int last_rx, last_ry;
+
 static bool touch_read(int *x, int *y)
 {
-    uint8_t b[5];
-    if (!tp || !rd(tp, 0x02, b, sizeof b)) return false;   /* asleep when idle */
+    /* 0x01 gesture, 0x02 fingers, 0x03-0x06 X/Y (event bits in 0x03 and
+       0x05's top bits). Every change is logged raw, to find the bottom
+       strip's report. */
+    uint8_t r[6];
+    if (!tp || !rd(tp, 0x01, r, sizeof r)) return false;   /* asleep when idle */
+    const uint8_t *b = r + 1;
     if ((b[0] & 0x0f) == 0) return false;
     const int rx = ((b[1] & 0x0f) << 8) | b[2];
     const int ry = ((b[3] & 0x0f) << 8) | b[4];
@@ -271,12 +286,8 @@ static bool touch_read(int *x, int *y)
         *x = py;
         *y = PW - 1 - px;
     }
-    static int lrx = -1000, lry = -1000;
-    if (abs(rx - lrx) + abs(ry - lry) > 30) {
-        ESP_LOGI(TAG, "touch raw (%d,%d) -> %s (%d,%d)", rx, ry, landscape ? "L" : "P", *x, *y);
-        lrx = rx;
-        lry = ry;
-    }
+    last_rx = rx;
+    last_ry = ry;
     return true;
 }
 
@@ -310,6 +321,26 @@ void app_main(void)
     uint8_t id = 0;
     ESP_LOGI(TAG, "CST816 chip id %s 0x%02x (it may sleep until touched)",
              tp && rd(tp, 0xA7, &id, 1) ? "read" : "no answer,", id);
+    {
+        uint8_t v[4] = {0};
+        rd(tp, 0xA8, v, 2);                       /* project id, fw version */
+        uint8_t m = 0, irq = 0;
+        rd(tp, 0xEC, &m, 1);                      /* MotionMask */
+        rd(tp, 0xFA, &irq, 1);                    /* IrqCtl */
+        ESP_LOGI(TAG, "CST816 project 0x%02x fw 0x%02x MotionMask 0x%02x IrqCtl 0x%02x",
+                 v[0], v[1], m, irq);
+        /* Volatile settings (a reset restores them): never auto-sleep, so
+           every read is a real answer; an interrupt on touch, change and
+           gesture. */
+        const uint8_t nosleep[2] = {0xFE, 0x01}, irqs[2] = {0xFA, 0x70};
+        i2c_master_transmit(tp, nosleep, 2, 20);
+        i2c_master_transmit(tp, irqs, 2, 20);
+        rd(tp, 0xFA, &irq, 1);
+        ESP_LOGI(TAG, "CST816 auto-sleep off, IrqCtl now 0x%02x", irq);
+    }
+    const gpio_config_t ti = {.pin_bit_mask = 1ULL << 11, .mode = GPIO_MODE_INPUT,
+                              .pull_up_en = GPIO_PULLUP_ENABLE};
+    gpio_config(&ti);
 
     const gpio_config_t k = {.pin_bit_mask = 1ULL << KEY_BOOT, .mode = GPIO_MODE_INPUT,
                              .pull_up_en = GPIO_PULLUP_ENABLE};
@@ -320,10 +351,12 @@ void app_main(void)
     for (;;) {
         int x, y;
         const bool down = touch_read(&x, &y);
+        if (down && !was_down)
+            ESP_LOGI(TAG, "down raw (%d,%d) -> %s (%d,%d)", last_rx, last_ry, landscape ? "L" : "P", x, y);
         if (down) {
-            fill(x - 3, y - 3, 7, 7, PINK);
+            fill(x - 3, y - 3, 7, 7, YELLOW);
         } else if (was_down) {
-            ESP_LOGI(TAG, "lift");
+            ESP_LOGI(TAG, "lift raw (%d,%d)", last_rx, last_ry);
         }
         was_down = down;
         const int key = gpio_get_level(KEY_BOOT);
@@ -335,6 +368,6 @@ void app_main(void)
             }
             last_key = key;
         }
-        vTaskDelay(pdMS_TO_TICKS(20));
+        vTaskDelay(pdMS_TO_TICKS(10));
     }
 }
