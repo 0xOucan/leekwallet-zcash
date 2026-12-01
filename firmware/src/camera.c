@@ -1593,9 +1593,11 @@ uint16_t camera_frame_width(void) { return FRAME_W; }
  */
 static bool gc2145_zoom(sensor_t *sensor, uint8_t level)
 {
+    /* Whole-number subsampling only: the 2/3 row (0x33 with 0x9c/0xa0
+       tweaks) gave torn, broken frames on the bench, while 1/3 decoded. */
     static const struct { uint16_t w, h; uint8_t r99, r9c, ra0; } Z[CAMERA_ZOOM_COUNT] = {
         {960, 720, 0x33, 0x00, 0x00},   /* 1/3 */
-        {480, 360, 0x33, 0x02, 0x02},   /* 2/3 */
+        {640, 480, 0x22, 0x00, 0x00},   /* 1/2, the driver's own QVGA */
         {320, 240, 0x11, 0x00, 0x00},   /* 1/1 */
     };
     const uint8_t l = level < CAMERA_ZOOM_COUNT ? level : 0;
@@ -1615,7 +1617,7 @@ static bool gc2145_zoom(sensor_t *sensor, uint8_t level)
     for (size_t i = 0; i < sizeof regs / sizeof regs[0]; i++) {
         err |= sensor->set_reg(sensor, regs[i][0], 0xFF, regs[i][1]);
     }
-    ESP_LOGI(TAG, "zoom %s (GC2145): window %ux%u -> %s", camera_tune_zoom(l)->label, Z[l].w,
+    ESP_LOGI(TAG, "zoom level %u (GC2145): window %ux%u -> %s", l, Z[l].w,
              Z[l].h, err ? "FAILED" : "ok");
     return err == 0;
 }
@@ -1660,7 +1662,15 @@ bool camera_next_zoom(void)
 }
 
 uint8_t camera_zoom(void) { return zoom_level; }
-const char *camera_zoom_label(void) { return camera_tune_zoom(zoom_level)->label; }
+const char *camera_zoom_label(void)
+{
+    /* The GC2145's levels (gc2145_zoom()) are 960, 640 and 320 wide. */
+    static const char *const GC2145_LABELS[CAMERA_ZOOM_COUNT] = {"1x", "1.5x", "3x"};
+    if (soft_orientation && zoom_level < CAMERA_ZOOM_COUNT) {
+        return GC2145_LABELS[zoom_level];
+    }
+    return camera_tune_zoom(zoom_level)->label;
+}
 
 
 
