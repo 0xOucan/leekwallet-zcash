@@ -65,8 +65,20 @@ if(NOT LEEK_CAMERA_DRIVER)
 endif()
 # The touch boards have no legacy-I2C user (sdkconfig.s3t): the OPTIGA
 # bring-up, which drives the old driver, is left out of its image.
-if(LEEK_S3T OR LEEK_AICAM)
+if(LEEK_S3T OR LEEK_AICAM OR LEEK_P4)
     list(APPEND EXCLUDE_COMPONENTS leek-se-optiga)
+endif()
+
+# The Waveshare ESP32-P4 3.5" touch board (src/boards/p4t35.h). PlatformIO's
+# pinned espressif32 has no ESP32-P4, so this board builds with idf.py
+# (ports/esp32p4t/README.md), and what platformio.ini's build_flags would
+# pass reaches every component from here instead.
+if(LEEK_P4)
+    # PlatformIO adds src/ as the main component itself; idf.py does not.
+    list(APPEND EXTRA_COMPONENT_DIRS ${CMAKE_CURRENT_LIST_DIR}/src)
+    idf_build_set_property(COMPILE_DEFINITIONS
+        "LEEK_BOARD_P4T35=1;USE_BIP32_CACHE=0;USE_BIP39_CACHE=0;LEEK_PROTOCOL_UART=1;LEEK_ST7796_SPI_HZ=80000000;OLED_ST7796_BAND_ROWS=10"
+        APPEND)
 endif()
 
 # quirc's perspective_map() inline (components/quirc, lib/identify.c): the

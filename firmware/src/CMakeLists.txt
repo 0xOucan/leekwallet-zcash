@@ -59,7 +59,7 @@ endif()
 # and keys; touch-board.c is button.h here instead. LEEK_S3T comes from
 # platformio.ini's cmake_extra_args, like LEEK_CAMERA_DRIVER.
 set(app_includes "")
-if(LEEK_S3T OR LEEK_AICAM)
+if(LEEK_S3T OR LEEK_AICAM OR LEEK_P4)
     set(P ${CMAKE_SOURCE_DIR}/ports)
     list(REMOVE_ITEM app_sources ${CMAKE_SOURCE_DIR}/src/button.c)
     # The legacy I2C driver's users (sdkconfig.s3t): none on these boards.
@@ -80,6 +80,22 @@ if(LEEK_S3T)
          ${P}/esp32s3t/drivers/s3t-i2c.c ${P}/esp32s3t/drivers/st7796-idf.c
          ${P}/esp32s3t/drivers/touch-ft6336-idf.c ${P}/esp32s3t/drivers/s3t-board.c)
     list(APPEND app_includes ${P}/esp32s3t/drivers)
+endif()
+# The Waveshare ESP32-P4 3.5" touch board (idf.py, ports/esp32p4t/README.md):
+# the S3 touch board's chips, its own pins and no IO expander; the host link
+# on UART0 (its CH343P).
+if(LEEK_P4)
+    list(APPEND app_sources
+         ${P}/esp32p4t/drivers/p4t-i2c.c ${P}/esp32p4t/drivers/st7796-p4.c
+         ${P}/esp32p4t/drivers/touch-ft6336-p4.c ${P}/esp32p4t/drivers/p4t-board.c)
+    list(APPEND app_includes ${P}/esp32p4t/drivers ${CMAKE_SOURCE_DIR}/src)
+endif()
+# Under idf.py src/ is an ordinary component, not PlatformIO's main one, so
+# it gets only what it names; and IDF works REQUIRES out in an early pass
+# that sees IDF_TARGET but not -DLEEK_P4, hence the target test.
+if(IDF_TARGET STREQUAL "esp32p4")
+    list(APPEND app_requires esp_driver_uart esp_driver_i2c esp_driver_ledc esp_driver_gpio
+                             esp_timer esp_pm esp_event esp_mm esp_driver_sdmmc efuse)
 endif()
 # The ELECROW AI Camera (env:aicam): its own panel (ST7789 240x284), touch
 # (CST816T) and power (AW9523B) drivers under the same touch UI, and the
