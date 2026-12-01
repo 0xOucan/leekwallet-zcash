@@ -203,8 +203,19 @@ int touch_ui_qr_bar(int width, int height)
     return bar >= width / 8 ? bar : width / 4;
 }
 
+int touch_ui_qr_strip(int width, int height) { return height > width ? height - width : 0; }
+
 button_id_t touch_ui_qr_key(const TouchScreen *s, int width, int height, int x, int y)
 {
+    const int strip = touch_ui_qr_strip(width, height);
+    if (strip) {
+        /* Under the code, in slots across: BACK, then the steps, then OK. */
+        if (y < height - strip || x < 0 || x >= width) return BUTTON_NONE;
+        const int n = s->qr.steps ? 4 : 2, slot = x * n / width;
+        if (slot == 0) return s->qr.back ? BUTTON_CANCEL : BUTTON_NONE;
+        if (slot == n - 1) return s->qr.ok ? BUTTON_ACCEPT : BUTTON_NONE;
+        return slot == 1 ? BUTTON_UP : BUTTON_DOWN;
+    }
     const int bar = touch_ui_qr_bar(width, height);
     if (x < bar) return s->qr.back ? BUTTON_CANCEL : BUTTON_NONE;
     if (x < width - bar) return BUTTON_NONE;   /* the code itself */

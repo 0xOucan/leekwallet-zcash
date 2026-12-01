@@ -72,7 +72,8 @@ if(LEEK_S3T)
          ${P}/touch/oled-st7796.c ${P}/touch/touch-board.c
          ${P}/touch/look/look.c ${P}/touch/look/look-art.c
          ${CMAKE_SOURCE_DIR}/src/fonts/spleen16x32.c
-         ${CMAKE_SOURCE_DIR}/src/fonts/spleen12x24.c)
+         ${CMAKE_SOURCE_DIR}/src/fonts/spleen12x24.c
+         ${CMAKE_SOURCE_DIR}/src/fonts/spleen8x16.c)
     list(APPEND app_includes ${P}/esp32s3t/drivers ${P}/touch ${P}/touch/look)
     list(APPEND app_requires esp_driver_i2c esp_driver_ledc esp_driver_gpio)
 endif()

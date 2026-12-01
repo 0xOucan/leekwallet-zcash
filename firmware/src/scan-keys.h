@@ -1,7 +1,8 @@
 /**
- * The touch Scan screen's layout (480 x 320, landscape): the viewfinder at
- * 1.5x on the left, two status lines under it, and a column of four buttons
- * on the right: ZOOM, ROTATE, MIRROR, BACK.
+ * The touch Scan screen's layout. On 480 x 320 (landscape): the viewfinder
+ * at 1.5x on the left, two status lines under it, and a column of four
+ * buttons on the right: ZOOM, ROTATE, MIRROR, BACK. On a narrow portrait
+ * panel the buttons are two by two under the picture (see the geometry).
  *
  * What the buttons do to the sensor (camera.h's orientation, bit 0 hmirror,
  * bit 1 vflip):
@@ -27,9 +28,42 @@
 #define SCAN_KEYS_W        TOUCH_PANEL_W
 #define SCAN_KEYS_H        TOUCH_PANEL_H
 
-/* The viewfinder: VIEWFINDER_GRAY_W x _H (200 x 150) shown at 3/2. */
+/* The viewfinder source: VIEWFINDER_GRAY_W x _H. */
 #define SCAN_VIEW_SRC_W    200
 #define SCAN_VIEW_SRC_H    150
+
+#if TOUCH_PANEL_SMALL
+/*
+ * Portrait (240x284): the viewfinder at 1x, centred at the top, the two
+ * lines under it, the buttons two by two at the bottom, BACK bottom right:
+ *
+ *        +----------------+
+ *        |   200 x 150    |
+ *        +----------------+
+ *          33/56 parts
+ *        2x 6fps s:99 r:99
+ *   [ ZOOM 2x ] [ ROTATE  ]
+ *   [ MIRROR  ] [  BACK   ]
+ */
+#define SCAN_VIEW_W        SCAN_VIEW_SRC_W
+#define SCAN_VIEW_H        SCAN_VIEW_SRC_H
+#define SCAN_VIEW_X        ((SCAN_KEYS_W - SCAN_VIEW_W) / 2)
+#define SCAN_VIEW_Y        4
+#define SCAN_TEXT_X        8
+#define SCAN_TEXT_W        (SCAN_KEYS_W - 2 * SCAN_TEXT_X)
+#define SCAN_TEXT_Y0       (SCAN_VIEW_Y + SCAN_VIEW_H + 4)    /* 158 */
+#define SCAN_TEXT_PITCH    24
+#define SCAN_TEXT_CHARS    (SCAN_TEXT_W / 12)
+#define SCAN_KEY_COLS      2
+#define SCAN_KEY_X         8
+#define SCAN_KEY_GAPX      8
+#define SCAN_KEY_W         ((SCAN_KEYS_W - 2 * SCAN_KEY_X - SCAN_KEY_GAPX) / 2)   /* 108 */
+#define SCAN_KEY_Y0        208
+#define SCAN_KEY_H         32
+#define SCAN_KEY_GAP       4                                  /* ends at 276 */
+#else
+/* Landscape: the viewfinder at 3/2 on the left, the lines under it, the
+   buttons in a column on the right. */
 #define SCAN_VIEW_X        8
 #define SCAN_VIEW_Y        8
 #define SCAN_VIEW_W        (SCAN_VIEW_SRC_W * 3 / 2)   /* 300 */
@@ -43,11 +77,14 @@
 #define SCAN_TEXT_CHARS    (SCAN_TEXT_W / 16)
 
 /* The button column. */
+#define SCAN_KEY_COLS      1
 #define SCAN_KEY_X         332
+#define SCAN_KEY_GAPX      0
 #define SCAN_KEY_W         (SCAN_KEYS_W - SCAN_KEY_X - 8)     /* 140 */
 #define SCAN_KEY_Y0        8
 #define SCAN_KEY_H         68
 #define SCAN_KEY_GAP       10
+#endif
 
 typedef enum {
     SCAN_KEY_ZOOM,

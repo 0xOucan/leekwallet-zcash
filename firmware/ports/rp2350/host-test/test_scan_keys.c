@@ -6,7 +6,7 @@
 static int failures = 0;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
 
-static void test_geometry(void)
+static void test_geometry_column(void)
 {
     ScanKeysRect r[SCAN_KEYS_COUNT];
     for (int k = 0; k < SCAN_KEYS_COUNT; k++) {
@@ -53,6 +53,57 @@ static void test_geometry(void)
     CHECK(SCAN_VIEW_X + SCAN_VIEW_W <= SCAN_KEY_X);
     CHECK(SCAN_TEXT_Y0 + 2 * SCAN_TEXT_PITCH <= SCAN_KEYS_H);
     CHECK(SCAN_TEXT_CHARS >= 18);
+}
+
+/* Portrait: two by two under the picture and the lines, BACK bottom right. */
+static void test_geometry_grid(void)
+{
+    ScanKeysRect r[SCAN_KEYS_COUNT];
+    for (int k = 0; k < SCAN_KEYS_COUNT; k++) {
+        CHECK(scan_keys_rect(k, &r[k]));
+        CHECK(r[k].x >= 4 && r[k].y >= 0 && r[k].x + r[k].w <= SCAN_KEYS_W - 4 &&
+              r[k].y + r[k].h <= SCAN_KEYS_H - 4);   /* clear of the rounded corners */
+        /* As tall as the seed keyboard's keys, the most this panel allows. */
+        CHECK(r[k].w >= 96 && r[k].h >= 32);
+        CHECK(scan_keys_hit(r[k].x + r[k].w / 2, r[k].y + r[k].h / 2) == k);
+        CHECK(scan_keys_hit(r[k].x, r[k].y) == k);
+        CHECK(scan_keys_hit(r[k].x + r[k].w - 1, r[k].y + r[k].h - 1) == k);
+        /* Under the viewfinder and the text. */
+        CHECK(r[k].y >= SCAN_VIEW_Y + SCAN_VIEW_H);
+        CHECK(r[k].y >= SCAN_TEXT_Y0 + 2 * SCAN_TEXT_PITCH);
+    }
+    ScanKeysRect none;
+    CHECK(!scan_keys_rect(-1, &none) && !scan_keys_rect(SCAN_KEYS_COUNT, &none));
+    CHECK(!scan_keys_rect(0, NULL));
+    for (int a = 0; a < SCAN_KEYS_COUNT; a++)
+        for (int b = a + 1; b < SCAN_KEYS_COUNT; b++)
+            CHECK(r[a].x + r[a].w <= r[b].x || r[b].x + r[b].w <= r[a].x ||
+                  r[a].y + r[a].h <= r[b].y || r[b].y + r[b].h <= r[a].y);   /* no overlap */
+    /* ZOOM ROTATE over MIRROR BACK: BACK bottom right. */
+    CHECK(r[SCAN_KEY_ZOOM].y == r[SCAN_KEY_ROTATE].y && r[SCAN_KEY_ZOOM].x < r[SCAN_KEY_ROTATE].x);
+    CHECK(r[SCAN_KEY_MIRROR].y == r[SCAN_KEY_BACK].y && r[SCAN_KEY_MIRROR].x < r[SCAN_KEY_BACK].x);
+    CHECK(r[SCAN_KEY_ZOOM].y < r[SCAN_KEY_MIRROR].y);
+
+    /* Gaps go to a neighbour: no dead strip across the grid. */
+    for (int y = SCAN_KEY_Y0; y < SCAN_KEYS_H; y++)
+        for (int x = 0; x < SCAN_KEYS_W; x += 7) CHECK(scan_keys_hit(x, y) >= 0);
+
+    /* The picture and the text are not keys. */
+    CHECK(scan_keys_hit(SCAN_VIEW_X + SCAN_VIEW_W / 2, SCAN_VIEW_Y + SCAN_VIEW_H / 2) == -1);
+    CHECK(scan_keys_hit(SCAN_TEXT_X + 10, SCAN_TEXT_Y0 + 10) == -1);
+    CHECK(scan_keys_hit(-1, SCAN_KEY_Y0 + 4) == -1 && scan_keys_hit(SCAN_KEYS_W, SCAN_KEY_Y0 + 4) == -1);
+    CHECK(scan_keys_hit(10, SCAN_KEYS_H) == -1);
+
+    /* The viewfinder is the 200 x 150 gray image at 1x, centred, and fits. */
+    CHECK(SCAN_VIEW_W == SCAN_VIEW_SRC_W && SCAN_VIEW_H == SCAN_VIEW_SRC_H);
+    CHECK(SCAN_VIEW_X >= 0 && SCAN_VIEW_X + SCAN_VIEW_W <= SCAN_KEYS_W);
+    CHECK(SCAN_TEXT_CHARS >= 18);
+}
+
+static void test_geometry(void)
+{
+    if (SCAN_KEY_COLS > 1) test_geometry_grid();
+    else test_geometry_column();
 }
 
 static void test_orientation(void)

@@ -10,6 +10,8 @@ BUILD   := build
 STORE   := ../store/kvstore.c ../store/kvstore.h
 
 TESTS := test_kvstore test_nvs_api test_camera_rp test_scan_keys test_touch_list
+# The same layouts on a narrow portrait panel (240 x 284, touch-panel.h).
+TESTS += test_scan_keys_small test_touch_list_small
 
 all: $(addprefix $(BUILD)/,$(TESTS))
 
@@ -25,6 +27,12 @@ $(BUILD)/test_nvs_api: test_nvs_api.c fake_flash.c fake_flash.h ../store/nvs_com
 $(BUILD)/test_touch_list: test_touch_list.c ../../../src/touch-list.c ../../../src/touch-list.h | $(BUILD)
 	$(CC) $(CFLAGS) -I../../../src -o $@ $(filter %.c,$^)
 
+$(BUILD)/test_touch_list_small: test_touch_list.c ../../../src/touch-list.c ../../../src/touch-list.h | $(BUILD)
+	$(CC) $(CFLAGS) $(SMALL_FLAGS) -I../../../src -o $@ $(filter %.c,$^)
+
+$(BUILD)/test_scan_keys_small: test_scan_keys.c ../../../src/scan-keys.c ../../../src/scan-keys.h | $(BUILD)
+	$(CC) $(CFLAGS) $(SMALL_FLAGS) -I../../../src -o $@ $(filter %.c,$^)
+
 $(BUILD)/test_scan_keys: test_scan_keys.c ../../../src/scan-keys.c ../../../src/scan-keys.h | $(BUILD)
 	$(CC) $(CFLAGS) -I../../../src -o $@ $(filter %.c,$^)
 
@@ -35,9 +43,11 @@ $(BUILD)/test_camera_rp: test_camera_rp.c $(CAMERA) | $(BUILD)
 	$(CC) $(CFLAGS) -I../drivers -I../../../src -o $@ $(filter %.c,$^)
 
 
-test: all $(BUILD)/look_preview
+test: all $(BUILD)/look_preview $(BUILD)/look_preview_small
 	@fail=0; for t in $(TESTS); do echo "== $$t"; ./$(BUILD)/$$t || fail=1; done; \
 	echo "== look_preview"; mkdir -p $(BUILD)/look; ./$(BUILD)/look_preview $(BUILD)/look > /dev/null || fail=1; \
+	echo "== look_preview_small"; mkdir -p $(BUILD)/look-small; \
+	./$(BUILD)/look_preview_small $(BUILD)/look-small > /dev/null || fail=1; \
 	exit $$fail
 
 # The board's look (ports/touch/look): the touch demo's key screens through
@@ -53,7 +63,7 @@ LOOK_CFLAGS := -O1 -g -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Wno-unused-param
                -I../touchdemo/shim -I../drivers -I../../touch -I../../touch/look -I$(FW)/src -I$(TZ)
 LOOK_SRC := look_preview.c fake_st7796.c ../../touch/oled-st7796.c ../../touch/look/look.c ../../touch/look/look-art.c \
             $(FW)/src/oled-core.c $(FW)/src/font5x7.c $(FW)/src/qrcode.c $(FW)/src/panel-color.c \
-            $(FW)/src/touch-ui.c $(FW)/src/fonts/spleen16x32.c $(FW)/src/fonts/spleen12x24.c $(FW)/src/pin-pad.c \
+            $(FW)/src/touch-ui.c $(FW)/src/fonts/spleen16x32.c $(FW)/src/fonts/spleen12x24.c $(FW)/src/fonts/spleen8x16.c $(FW)/src/pin-pad.c \
             $(FW)/src/seed-keys.c $(FW)/src/seed-flow.c $(FW)/src/scan-keys.c $(FW)/src/touch-list.c $(TZ)/sha2.c $(TZ)/memzero.c $(TZ)/bip39_english.c
 
 $(BUILD)/look_preview: $(LOOK_SRC) ../../touch/look/look.h ../../touch/look/look-art.h ../../touch/oled-st7796.h | $(BUILD)

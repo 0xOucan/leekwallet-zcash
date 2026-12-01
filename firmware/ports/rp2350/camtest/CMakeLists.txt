@@ -21,7 +21,7 @@ add_executable(leek_camtest
     ../drivers/st7796.c ../../touch/oled-st7796.c ../drivers/touch-ft6336.c
     ../../touch/look/look.c ../../touch/look/look-art.c
     ${FW}/src/oled-core.c ${FW}/src/font5x7.c ${FW}/src/qrcode.c
-    ${FW}/src/panel-color.c ${FW}/src/touch-ui.c ${FW}/src/fonts/spleen16x32.c ${FW}/src/fonts/spleen12x24.c
+    ${FW}/src/panel-color.c ${FW}/src/touch-ui.c ${FW}/src/fonts/spleen16x32.c ${FW}/src/fonts/spleen12x24.c ${FW}/src/fonts/spleen8x16.c
     ${FW}/src/pin-pad.c ${FW}/src/seed-keys.c ${FW}/src/seed-flow.c ${FW}/src/scan-keys.c ${FW}/src/touch-list.c
     # what camera-rp2350.c sits on, as leek_core builds it
     ${FW}/src/viewfinder.c ${FW}/src/scan-autoexp.c ${FW}/src/scan-timing.c
