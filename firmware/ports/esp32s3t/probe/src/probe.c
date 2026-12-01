@@ -101,7 +101,6 @@ void app_main(void)
         return;
     }
     survey();
-    ESP_LOGI(TAG, "panel reset via TCA9554: %s", s3t_tca9554_reset_panel() ? "ok" : "FAILED");
     if (!st7796_init()) {
         ESP_LOGE(TAG, "panel init failed");
         return;

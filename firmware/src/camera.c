@@ -688,6 +688,11 @@ static void emit_frame(const uint8_t *buf, unsigned w, unsigned x0, unsigned y0,
  */
 static bool sccb_recover(void)
 {
+#if PIN_CAM_SIOD < 0
+    /* SCCB on a shared bus (BOARD_CAM_SCCB_PORT): its owner keeps it sane,
+       and these pins are not the camera's to wiggle. */
+    return true;
+#endif
     const gpio_num_t sda = PIN_CAM_SIOD, scl = PIN_CAM_SIOC;
     const gpio_config_t io = {
         .pin_bit_mask = (1ULL << sda) | (1ULL << scl),
@@ -817,6 +822,11 @@ bool camera_start(void)
         .pin_xclk       = PIN_CAM_XCLK,
         .pin_sccb_sda   = PIN_CAM_SIOD,
         .pin_sccb_scl   = PIN_CAM_SIOC,
+#ifdef BOARD_CAM_SCCB_PORT
+        /* With SIOD/SIOC at -1: join the bus the board already runs
+           (esp32-camera's sccb-ng, i2c_master_get_bus_handle()). */
+        .sccb_i2c_port  = BOARD_CAM_SCCB_PORT,
+#endif
         .pin_d7         = PIN_CAM_D7,
         .pin_d6         = PIN_CAM_D6,
         .pin_d5         = PIN_CAM_D5,

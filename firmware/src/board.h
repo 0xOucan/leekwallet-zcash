@@ -53,7 +53,8 @@
  *
  * `platformio.ini` passes exactly one of `-DLEEK_BOARD_S3`,
  * `-DLEEK_BOARD_PIXIE` or `-DLEEK_BOARD_S3CAM`; the RP2350 port's CMake
- * passes `-DLEEK_BOARD_RP2350T`. A build that passes none falls
+ * passes `-DLEEK_BOARD_RP2350T`; the ESP32-S3 touch board is
+ * `-DLEEK_BOARD_S3T35`. A build that passes none falls
  * back to the old behaviour - C3 means Pixie, anything else means the
  * reference board - so an out-of-tree build that predates this change keeps
  * working and produces the same image. A build that passes two is a mistake
@@ -66,7 +67,8 @@
 #include "driver/gpio.h"
 
 #if !defined(LEEK_BOARD_S3) && !defined(LEEK_BOARD_PIXIE) && \
-    !defined(LEEK_BOARD_S3CAM) && !defined(LEEK_BOARD_RP2350T)
+    !defined(LEEK_BOARD_S3CAM) && !defined(LEEK_BOARD_RP2350T) && \
+    !defined(LEEK_BOARD_S3T35)
 #  if defined(CONFIG_IDF_TARGET_ESP32C3)
 #    define LEEK_BOARD_PIXIE 1
 #  else
@@ -93,9 +95,13 @@
 #ifndef LEEK_BOARD_RP2350T
 #  define LEEK_BOARD_RP2350T 0
 #endif
+#ifndef LEEK_BOARD_S3T35
+#  define LEEK_BOARD_S3T35 0
+#endif
 
-#if (LEEK_BOARD_S3 + LEEK_BOARD_PIXIE + LEEK_BOARD_S3CAM + LEEK_BOARD_RP2350T) != 1
-#  error "Define exactly one of LEEK_BOARD_S3, LEEK_BOARD_PIXIE, LEEK_BOARD_S3CAM, LEEK_BOARD_RP2350T as 1"
+#if (LEEK_BOARD_S3 + LEEK_BOARD_PIXIE + LEEK_BOARD_S3CAM + LEEK_BOARD_RP2350T + \
+     LEEK_BOARD_S3T35) != 1
+#  error "Define exactly one of LEEK_BOARD_S3, LEEK_BOARD_PIXIE, LEEK_BOARD_S3CAM, LEEK_BOARD_RP2350T, LEEK_BOARD_S3T35 as 1"
 #endif
 
 /*
@@ -112,7 +118,7 @@
 #define LEEK_DISPLAY_SSD1306    1   /* 128x64 OLED, I2C */
 #define LEEK_DISPLAY_SH1107     2   /* 128x128 OLED, I2C */
 #define LEEK_DISPLAY_ST7789     3   /* 240x240 colour TFT, SPI */
-#define LEEK_DISPLAY_ST7796     4   /* 480x320 colour TFT, SPI (RP2350 touch board) */
+#define LEEK_DISPLAY_ST7796     4   /* 480x320 colour TFT, SPI (the touch boards) */
 
 /*
  * Input. Both end as the same four events (button.h): UP, DOWN, CANCEL, OK.
@@ -149,6 +155,8 @@
 #  define LEEK_BOARD_FILE "boards/s3cam.h"
 #elif LEEK_BOARD_RP2350T
 #  define LEEK_BOARD_FILE "boards/rp2350t.h"
+#elif LEEK_BOARD_S3T35
+#  define LEEK_BOARD_FILE "boards/s3t35.h"
 #else
 #  error "No board matched; see the LEEK_BOARD_* guard above"
 #endif

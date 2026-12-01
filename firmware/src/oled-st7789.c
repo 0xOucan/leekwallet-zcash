@@ -32,7 +32,7 @@
 
 #include "board.h"
 
-#if BOARD_HAS_SPI_PANEL
+#if LEEK_DISPLAY == LEEK_DISPLAY_ST7789
 
 #include "oled.h"
 #include "oled-core.h"

@@ -15,6 +15,7 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "s3t-i2c.h"
 #include "s3t-pins.h"
 
 static const char *TAG = "st7796";
@@ -84,6 +85,11 @@ static void backlight_init(void)
 bool st7796_init(void)
 {
     if (ready) return true;
+    /* The panel's reset is on the IO expander: the bus first. */
+    if (!s3t_i2c_init() || !s3t_tca9554_reset_panel()) {
+        ESP_LOGE(TAG, "panel reset through the TCA9554 failed");
+        return false;
+    }
     gpio_config_t dc = {.pin_bit_mask = 1ULL << S3T_LCD_DC, .mode = GPIO_MODE_OUTPUT};
     gpio_config(&dc);
     backlight_init();

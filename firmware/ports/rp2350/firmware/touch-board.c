@@ -66,9 +66,17 @@ static void bus_lock(void)
 {
     if (xTaskGetSchedulerState() == taskSCHEDULER_NOT_STARTED) return;
     if (!i2c_lock) {
+#ifdef CONFIG_IDF_TARGET_ESP32S3
+        /* ESP-IDF's SMP FreeRTOS takes a spinlock for a critical section. */
+        static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+        taskENTER_CRITICAL(&mux);
+        if (!i2c_lock) i2c_lock = xSemaphoreCreateRecursiveMutexStatic(&i2c_lock_mem);
+        taskEXIT_CRITICAL(&mux);
+#else
         taskENTER_CRITICAL();
         if (!i2c_lock) i2c_lock = xSemaphoreCreateRecursiveMutexStatic(&i2c_lock_mem);
         taskEXIT_CRITICAL();
+#endif
     }
     xSemaphoreTakeRecursive(i2c_lock, portMAX_DELAY);
 }

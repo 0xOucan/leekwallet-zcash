@@ -45,7 +45,12 @@ static const char *TAG = "st7796";
 
 #define W ST7796_WIDTH
 #define H ST7796_HEIGHT
-#define BAND_ROWS 20
+/* Panel rows rendered per SPI write. 20 on the RP2350; the ESP32-S3 touch
+   build passes 10, as its internal RAM also holds Bluetooth's buffers. */
+#ifndef OLED_ST7796_BAND_ROWS
+#  define OLED_ST7796_BAND_ROWS 20
+#endif
+#define BAND_ROWS OLED_ST7796_BAND_ROWS
 
 /* One band of 20 rows, 19.2 KB in internal RAM. The transfer blocks for
    now; a DMA version would render the next band while this one is sent. */

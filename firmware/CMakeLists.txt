@@ -63,6 +63,11 @@ endif()
 if(NOT LEEK_CAMERA_DRIVER)
     set(EXCLUDE_COMPONENTS esp32-camera esp_jpeg quirc)
 endif()
+# The touch board has no legacy-I2C user (sdkconfig.s3t): the OPTIGA
+# bring-up, which drives the old driver, is left out of its image.
+if(LEEK_S3T)
+    list(APPEND EXCLUDE_COMPONENTS leek-se-optiga)
+endif()
 
 # quirc's perspective_map() inline (components/quirc, lib/identify.c): the
 # same results bit for bit (a boot self-test checks 80,000 cases), about a

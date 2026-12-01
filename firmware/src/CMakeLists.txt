@@ -53,8 +53,33 @@ if(LEEK_CAMERA_DRIVER)
     list(APPEND app_requires esp32-camera quirc)
 endif()
 
+# The touch boards' UI on ESP-IDF (the ESP32-S3-Touch-LCD-3.5C): the panel
+# renderer and touch layer the RP2350 port runs, over ESP-IDF drivers for
+# the same ST7796 and FT6336 (ports/esp32s3t/drivers). button.c is the knob
+# and keys; touch-board.c is button.h here instead. LEEK_S3T comes from
+# platformio.ini's cmake_extra_args, like LEEK_CAMERA_DRIVER.
+set(app_includes "")
+if(LEEK_S3T)
+    set(P ${CMAKE_SOURCE_DIR}/ports)
+    list(REMOVE_ITEM app_sources ${CMAKE_SOURCE_DIR}/src/button.c)
+    # The legacy I2C driver's users (sdkconfig.s3t): none on this board.
+    list(REMOVE_ITEM app_sources ${CMAKE_SOURCE_DIR}/src/oled.c
+         ${CMAKE_SOURCE_DIR}/src/se-optiga.c ${CMAKE_SOURCE_DIR}/src/se-bench.c)
+    list(REMOVE_ITEM app_requires leek-se-optiga)
+    list(APPEND app_sources
+         ${P}/esp32s3t/drivers/s3t-i2c.c ${P}/esp32s3t/drivers/st7796-idf.c
+         ${P}/esp32s3t/drivers/touch-ft6336-idf.c ${P}/esp32s3t/drivers/s3t-board.c
+         ${P}/rp2350/drivers/oled-st7796.c ${P}/rp2350/firmware/touch-board.c
+         ${P}/rp2350/look/look.c ${P}/rp2350/look/look-art.c
+         ${CMAKE_SOURCE_DIR}/src/fonts/spleen16x32.c)
+    list(APPEND app_includes ${P}/esp32s3t/drivers ${P}/rp2350/drivers
+         ${P}/rp2350/look ${P}/rp2350/firmware)
+    list(APPEND app_requires esp_driver_i2c esp_driver_ledc esp_driver_gpio)
+endif()
+
 idf_component_register(
     SRCS ${app_sources}
+    INCLUDE_DIRS ${app_includes}
     REQUIRES ${app_requires}
 )
 
