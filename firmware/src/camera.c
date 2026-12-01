@@ -1197,6 +1197,20 @@ static bool process_frame(char *out, size_t out_size, size_t *out_len)
 
     bool got = false;
 
+    /* The GC2145 sends YUV422 for a grayscale frame (see camera_start()).
+       In PSRAM DMA mode cam_hal never runs its YUV-to-gray copy, so the
+       frame holds Y-U-Y-V at twice the size: keep the Y bytes, in place
+       (each read is at or ahead of its write). Internal RAM is too short
+       on this board for the non-PSRAM mode's 30 KB DMA buffer. */
+    if (fb->format == PIXFORMAT_GRAYSCALE && fb->width == FRAME_W && fb->height == FRAME_H &&
+        fb->len == (size_t)FRAME_W * FRAME_H * 2) {
+        uint8_t *px = fb->buf;
+        for (size_t i = 0; i < (size_t)FRAME_W * FRAME_H; i++) {
+            px[i] = px[2 * i];
+        }
+        fb->len = (size_t)FRAME_W * FRAME_H;
+    }
+
     if (fb->format == PIXFORMAT_GRAYSCALE &&
         fb->width == FRAME_W && fb->height == FRAME_H) {
         if (soft_orientation && orientation != 0) {
