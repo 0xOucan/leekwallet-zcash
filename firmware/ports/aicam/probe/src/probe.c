@@ -48,12 +48,15 @@ static const char *TAG = "probe";
 
 #define KEY_BOOT  0
 
-#define W 240
-#define H 284
-
-#ifndef PROBE_MADCTL
-#  define PROBE_MADCTL 0x08   /* rotation 0, BGR, as LovyanGFX drives it */
-#endif
+/* The panel is 240x284, portrait. BOOT turns the probe between portrait
+ * (MADCTL 0x08, as Elecrow drives it) and landscape (0x68: MV|MX, BGR), to
+ * see which the wallet should use. */
+#define PW 240
+#define PH 284
+#define MADCTL_PORTRAIT  0x08
+#define MADCTL_LANDSCAPE 0x68
+static bool landscape;
+static int W = PW, H = PH;
 
 /* ---- I2C ---------------------------------------------------------------- */
 
@@ -187,15 +190,15 @@ static bool lcd_init(void)
     vTaskDelay(pdMS_TO_TICKS(130));
     cmd(0x38);
     CMD(0x3A, 0x55);
-    CMD(0x36, PROBE_MADCTL);
+    CMD(0x36, MADCTL_PORTRAIT);
     cmd(0x21);
     cmd(0x29);
     vTaskDelay(pdMS_TO_TICKS(20));
-    ESP_LOGI(TAG, "ST7789 up: SPI %d MHz, MADCTL 0x%02X", LCD_HZ / 1000000, PROBE_MADCTL);
+    ESP_LOGI(TAG, "ST7789 up: SPI %d MHz, MADCTL 0x%02X", LCD_HZ / 1000000, MADCTL_PORTRAIT);
     return true;
 }
 
-static uint16_t buf[W * 16];
+static uint16_t buf[PH * 16];
 
 static void fill(int x, int y, int w, int h, uint16_t rgb565)
 {
@@ -225,6 +228,16 @@ static void fill(int x, int y, int w, int h, uint16_t rgb565)
 #define DARK   0x1082
 #define PINK   0xF81F
 
+static void set_orientation(bool land)
+{
+    landscape = land;
+    W = land ? PH : PW;
+    H = land ? PW : PH;
+    CMD(0x36, land ? MADCTL_LANDSCAPE : MADCTL_PORTRAIT);
+    ESP_LOGI(TAG, "%s %dx%d, MADCTL 0x%02X", land ? "landscape" : "portrait", W, H,
+             land ? MADCTL_LANDSCAPE : MADCTL_PORTRAIT);
+}
+
 static void pattern(void)
 {
     fill(0, 0, W, H, DARK);
@@ -245,8 +258,25 @@ static bool touch_read(int *x, int *y)
     uint8_t b[5];
     if (!tp || !rd(tp, 0x02, b, sizeof b)) return false;   /* asleep when idle */
     if ((b[0] & 0x0f) == 0) return false;
-    *x = ((b[1] & 0x0f) << 8) | b[2];
-    *y = ((b[3] & 0x0f) << 8) | b[4];
+    const int rx = ((b[1] & 0x0f) << 8) | b[2];
+    const int ry = ((b[3] & 0x0f) << 8) | b[4];
+    if (rx >= PW || ry >= PH) return false;   /* the odd 4095,4095 */
+    /* Portrait: x as reported, y counts up from the bottom edge. */
+    const int px = rx, py = PH - 1 - ry;
+    if (!landscape) {
+        *x = px;
+        *y = py;
+    } else {
+        /* MV|MX: a guess; the dots say whether it is right. */
+        *x = py;
+        *y = PW - 1 - px;
+    }
+    static int lrx = -1000, lry = -1000;
+    if (abs(rx - lrx) + abs(ry - lry) > 30) {
+        ESP_LOGI(TAG, "touch raw (%d,%d) -> %s (%d,%d)", rx, ry, landscape ? "L" : "P", *x, *y);
+        lrx = rx;
+        lry = ry;
+    }
     return true;
 }
 
@@ -286,17 +316,12 @@ void app_main(void)
     gpio_config(&k);
 
     bool was_down = false;
-    int last_x = -100, last_y = -100, last_key = -1;
+    int last_key = -1;
     for (;;) {
         int x, y;
         const bool down = touch_read(&x, &y);
         if (down) {
             fill(x - 3, y - 3, 7, 7, PINK);
-            if (!was_down || abs(x - last_x) + abs(y - last_y) > 30) {
-                ESP_LOGI(TAG, "touch raw (%d,%d)", x, y);
-                last_x = x;
-                last_y = y;
-            }
         } else if (was_down) {
             ESP_LOGI(TAG, "lift");
         }
@@ -304,6 +329,10 @@ void app_main(void)
         const int key = gpio_get_level(KEY_BOOT);
         if (key != last_key) {
             ESP_LOGI(TAG, "BOOT key %s", key ? "up" : "pressed");
+            if (last_key == 1 && key == 0) {
+                set_orientation(!landscape);
+                pattern();
+            }
             last_key = key;
         }
         vTaskDelay(pdMS_TO_TICKS(20));
