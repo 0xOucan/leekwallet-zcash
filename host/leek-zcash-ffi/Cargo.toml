@@ -45,15 +45,15 @@ zecz-core = { path = "../zecz-core" }
 # The JNI library the Zodl fork still links, compared call for call
 # (tests/jni_parity.rs) until the fork moves to these bindings.
 leek-android = { path = "../leek-android" }
-pczt = { version = "=0.10.0", default-features = false }
+pczt = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b", default-features = false }
 rand = { version = "0.10", features = ["sys_rng"] }
-zcash_client_backend = { version = "=0.25.0", default-features = false }
-zcash_client_sqlite = { version = "=0.23.0", default-features = false }
-zcash_keys = { version = "=0.17.0", default-features = false }
-zcash_primitives = { version = "=0.31.0", default-features = false }
-zcash_protocol = { version = "=0.11.0", default-features = false }
-zcash_transparent = { version = "=0.11.0", default-features = false }
-zcash_address = { version = "=0.14.0", default-features = false }
-zip321 = { version = "=0.10.0", default-features = false }
+zcash_client_backend = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b", default-features = false }
+zcash_client_sqlite = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b", default-features = false }
+zcash_keys = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b", default-features = false }
+zcash_primitives = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b", default-features = false }
+zcash_protocol = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b", default-features = false }
+zcash_transparent = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b", default-features = false }
+zcash_address = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b", default-features = false }
+zip321 = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b", default-features = false }
 rusqlite = { version = "0.37", default-features = false }
 tokio = { version = "1", default-features = false }

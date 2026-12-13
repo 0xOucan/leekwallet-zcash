@@ -18,7 +18,7 @@ use zcash_primitives::block::BlockHash;
 use zcash_protocol::consensus::BlockHeight;
 use zcash_protocol::value::Zatoshis;
 use zcash_transparent::bundle::{OutPoint, TxOut};
-use zcash_transparent::keys::TransparentKeyScope;
+use zcash_keys::keys::transparent::TransparentKeyScope;
 use zecz::keys::DevAccount;
 use zecz::wallet::{AccountBirthday, AccountSpec};
 use zecz::{Network, Profile, Wallet};
@@ -62,25 +62,29 @@ fn wallet_with_coin(d: &TempDir, value: u64) -> Wallet {
 
     let mut db = WalletDb::for_path(profile.db_path(), TEST, SystemClock, UnwrapErr(SysRng)).unwrap();
     db.update_chain_tip(BlockHeight::from_u32(TIP)).unwrap();
-    // One empty block scanned well below the tip: the note commitment trees
-    // get a checkpoint, so the wallet has an anchor and a target height.
+    // Empty blocks scanned up to the tip, as a sync leaves the wallet: it takes
+    // its anchor only where no block up to the policy depth is unscanned.
     let scanned = TIP - 20;
-    let block = CompactBlock {
-        height: u64::from(scanned),
-        hash: vec![2; 32],
-        prev_hash: vec![1; 32],
-        time: 1_760_000_000,
-        chain_metadata: Some(ChainMetadata::default()),
-        ..Default::default()
-    };
+    let hash = |h: u32| [&h.to_le_bytes()[..], &[2; 28]].concat();
+    let blocks = (scanned..=TIP)
+        .map(|h| CompactBlock {
+            height: u64::from(h),
+            hash: hash(h),
+            prev_hash: hash(h - 1),
+            time: 1_760_000_000,
+            chain_metadata: Some(ChainMetadata::default()),
+            ..Default::default()
+        })
+        .collect::<Vec<_>>();
+    let n = blocks.len();
     let cache = MemBlockCache::with_progress(|_| {});
-    tokio::runtime::Runtime::new().unwrap().block_on(cache.insert(vec![block])).unwrap();
-    let from = ChainState::empty(BlockHeight::from_u32(scanned - 1), BlockHash([1; 32]));
-    scan_cached_blocks(&TEST, &cache, &mut db, BlockHeight::from_u32(scanned), &from, 1).unwrap();
+    tokio::runtime::Runtime::new().unwrap().block_on(cache.insert(blocks)).unwrap();
+    let from = ChainState::empty(BlockHeight::from_u32(scanned - 1), BlockHash(hash(scanned - 1).try_into().unwrap()));
+    scan_cached_blocks(&TEST, &cache, &mut db, BlockHeight::from_u32(scanned), &from, n).unwrap();
     let account = db.get_account_ids().unwrap()[0];
     let ufvk = UnifiedFullViewingKey::decode(&TEST, &spec.ufvk).unwrap();
     let (ua, _) = ufvk.default_address(UnifiedAddressRequest::custom(Require, Omit, Require).unwrap()).unwrap();
-    let taddr = *ua.transparent().unwrap();
+    let taddr = *ua.transparent().unwrap().legacy().unwrap();
     let coin = WalletTransparentOutput::from_parts(
         OutPoint::new([7; 32], 0),
         TxOut::new(Zatoshis::from_u64(value).unwrap(), taddr.script().into()),

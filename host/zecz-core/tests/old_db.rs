@@ -44,13 +44,12 @@ fn a_v0_1_0_database_opens_and_keeps_its_wallet() {
     let txid = h[0].txid.clone();
     drop(w);
 
-    // zcash_client_sqlite 0.23.0 has the migrations of the rev v0.1.0 used, so
-    // nothing runs and v0.1.0 can still open this database. When this fails, a
-    // newer crate has added one: from then on the upgrade is one-way, and
-    // docs/zcash/MAINNET.md and the changelog have to say so.
-    assert_eq!(migrations(&profile), before);
+    // The NU8 crates add migrations, so the upgrade is one-way: v0.1.0 cannot
+    // open this database any more (docs/zcash/MAINNET.md and the changelog say
+    // so). When the count changes again, check they still say what is true.
+    assert_eq!((before, migrations(&profile)), (75, 83));
     Wallet::open(profile.clone()).unwrap();
-    assert_eq!(migrations(&profile), before);
+    assert_eq!(migrations(&profile), 83, "opening again runs nothing");
 
     // The wallet works on it: past that expiry the coin is spendable again,
     // and the new build carries the new code's fields.

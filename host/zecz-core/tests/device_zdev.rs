@@ -164,7 +164,7 @@ fn device_signs_transparent_inputs_and_the_transaction_verifies() {
         let tx = pczt::roles::tx_extractor::TransactionExtractor::new(finalized)
             .extract(UnwrapErr(SysRng))
             .expect("extraction verifies proofs and the device's transparent signatures");
-        assert_eq!(tx.transparent_bundle().unwrap().vin.len(), n_t, "{name}");
+        assert_eq!(tx.transparent_bundle().unwrap().vin().len(), n_t, "{name}");
     }
 }
 

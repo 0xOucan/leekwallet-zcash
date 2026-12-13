@@ -598,8 +598,9 @@ A refusal is error `0x05xx`, where the low byte is the reason: `-ZS_E_*`
 from the signers (`zsign_types.h`: 0x0A parse, 0x0B branch, 0x0C foreign
 spend, 0x0D output commitment, 0x0E user address, 0x0F value balance,
 0x10 unsupported bundle, 0x11 network, ..., 0x18 two actions with one rk,
-0x19 built by an app without NU7: branch NU6.3 with expiry at or above the
-network's NU7 height + 40, and the board also says "Update your app")
+0x19 built by an app without the next upgrade: branch NU6.3 with expiry at or
+above the network's NU7 height + 40, or, on testnet, branch NU7 with expiry at
+or above the NU8 height + 120, and the board also says "Update your app")
 or `-ZSIGN_E_*` from the intake (`zcash-sign.h`: 0x1E out of order, 0x1F
 size, 0x20 offset, 0x21 hash, 0x22 incomplete, 0x23 backends disagree,
 ...). 0x11 is a PCZT for

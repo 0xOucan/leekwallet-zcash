@@ -96,7 +96,7 @@ pub fn sign(pczt_bytes: &[u8], account: &DevAccount, coin_type: u32) -> Result<Z
 fn transparent_keys(pczt: &Pczt, account: &DevAccount, coin_type: u32) -> Result<Vec<secp256k1::SecretKey>> {
     use zcash_protocol::consensus::{MainNetwork, TestNetwork};
     use zcash_transparent::address::TransparentAddress;
-    use zcash_transparent::keys::{AccountPrivKey, NonHardenedChildIndex, TransparentKeyScope};
+    use zcash_keys::keys::transparent::{AccountPrivKey, NonHardenedChildIndex, TransparentKeyScope};
 
     if pczt.transparent().inputs().is_empty() {
         return Ok(Vec::new());
@@ -113,7 +113,8 @@ fn transparent_keys(pczt: &Pczt, account: &DevAccount, coin_type: u32) -> Result
 
     let mut keys = Vec::new();
     let mut err = None;
-    let _ = pczt::roles::verifier::Verifier::new(pczt.clone()).with_transparent::<(), _>(|b| {
+    let verifier = pczt::roles::verifier::Verifier::new(pczt.clone()).map_err(|e| anyhow!("PCZT: {e:?}"))?;
+    let _ = verifier.with_transparent::<(), _>(|b| {
         for (i, input) in b.inputs().iter().enumerate() {
             let found = input.bip32_derivation().iter().find_map(|(pk, d)| {
                 let path: Vec<u32> = d.derivation_path().iter().map(|c| c.0).collect();

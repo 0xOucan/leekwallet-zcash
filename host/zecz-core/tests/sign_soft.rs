@@ -70,7 +70,7 @@ fn sign_soft_iw_send_shielded() {
     assert!(parsed.entries.iter().all(|e| e.pool == Pool::Ironwood), "an NU6.3 send spends Ironwood");
 
     let pczt = Pczt::parse(&unsigned).unwrap();
-    let sighash = Signer::new(pczt.clone()).unwrap().shielded_sighash();
+    let sighash = Signer::new(pczt.clone()).unwrap().shielded_sighash().unwrap();
     assert_eq!(hex::encode(sighash), v["sighash"].as_str().unwrap());
 
     let mut signer = Signer::new(pczt.clone()).unwrap();
@@ -153,7 +153,7 @@ fn transparent_inputs_sign_apply_prove_extract() {
         let tx = pczt::roles::tx_extractor::TransactionExtractor::new(finalized)
             .extract(UnwrapErr(SysRng))
             .expect("extraction verifies proofs and signatures");
-        assert_eq!(tx.transparent_bundle().unwrap().vin.len(), n_t, "{name}");
+        assert_eq!(tx.transparent_bundle().unwrap().vin().len(), n_t, "{name}");
     }
 }
 

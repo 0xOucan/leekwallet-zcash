@@ -91,6 +91,7 @@ fn zodl_pczts_pass_preflight_unchanged() {
     // prepare_for_signer finds the keys from the UFVK and restores exactly
     // what create_pczt_from_proposal would have written.
     let bare = Redactor::new(p)
+        .unwrap()
         .redact_transparent_with(|mut r| r.redact_inputs(|mut i| i.clear_bip32_derivation()))
         .redact_orchard_with(|mut r| r.redact_actions(|mut a| a.clear_spend_zip32_derivation()))
         .redact_ironwood_with(|mut r| r.redact_actions(|mut a| a.clear_spend_zip32_derivation()))

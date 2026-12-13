@@ -63,7 +63,7 @@ fn the_compact_view_is_about_half_and_keeps_the_sighash() {
     let compact = leek_android::compact_view(&full).unwrap();
     assert!(compact.len() * 10 < full.len() * 6, "compact {} B vs full {} B", compact.len(), full.len());
     assert_eq!(&compact[..8], b"PCZT\x02\x00\x00\x00", "v2 encoding");
-    let sh = |b: &[u8]| Signer::new(Pczt::parse(b).unwrap()).unwrap().shielded_sighash();
+    let sh = |b: &[u8]| Signer::new(Pczt::parse(b).unwrap()).unwrap().shielded_sighash().unwrap();
     assert_eq!(sh(&compact), sh(&full));
     // Compacting twice changes nothing.
     assert_eq!(leek_android::compact_view(&compact).unwrap(), compact);
@@ -97,7 +97,7 @@ fn a_compact_view_of_another_transaction_is_refused() {
 #[test]
 fn the_compact_vectors_are_what_the_app_sends() {
     use pczt::roles::signer::Signer;
-    let sh = |b: &[u8]| Signer::new(Pczt::parse(b).unwrap()).unwrap().shielded_sighash();
+    let sh = |b: &[u8]| Signer::new(Pczt::parse(b).unwrap()).unwrap().shielded_sighash().unwrap();
     for name in ["iw_send_transparent", "iw_send_nu7", "orchard_to_ironwood"] {
         let full = v(&format!("pczt/{name}.pczt"));
         let compact = v(&format!("pczt/{name}_compact.pczt"));

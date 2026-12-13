@@ -89,6 +89,7 @@ fn someone_elses_spends_are_refused() {
     // And caught by the keys alone, when the derivations are not there.
     let bare = |name: &str| {
         let p = leek_zcash::pczt::roles::redactor::Redactor::new(parse(&v(name)))
+            .unwrap()
             .redact_ironwood_with(|mut r| r.redact_actions(|mut a| a.clear_spend_zip32_derivation()))
             .finish();
         preflight(&p, &zoo, &Features::default())

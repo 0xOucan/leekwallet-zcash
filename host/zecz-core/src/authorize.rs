@@ -67,6 +67,7 @@ pub fn add_transparent_preimages(pczt: Pczt, zsig: &Zsig) -> Result<Pczt> {
         bail!("transparent signature for input {i}, but the PCZT has {n} inputs");
     }
     Ok(pczt::roles::updater::Updater::new(pczt)
+        .map_err(|e| anyhow!("PCZT: {e:?}"))?
         .update_transparent_with(|mut u| {
             for (i, pk) in &ts {
                 u.update_input_with(*i, |mut iu| {
@@ -101,7 +102,7 @@ pub fn prove(pczt: Pczt) -> Result<Pczt> {
 /// [`prove`], reporting each step to `on_event`.
 pub fn prove_with(pczt: Pczt, mut on_event: impl FnMut(ProveEvent)) -> Result<Pczt> {
     let branch = BranchId::try_from(*pczt.global().consensus_branch_id()).map_err(|e| anyhow!("PCZT branch: {e}"))?;
-    let mut prover = Prover::new(pczt);
+    let mut prover = Prover::new(pczt).map_err(|e| anyhow!("PCZT: {e:?}"))?;
     if prover.requires_sapling_proofs() {
         bail!("PCZT needs Sapling proofs; not supported");
     }

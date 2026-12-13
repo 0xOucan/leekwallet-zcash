@@ -44,7 +44,7 @@ pub fn prepare_for_signer(pczt: Pczt, ufvk: &str, seed_fp: &[u8; 32], account: u
 
     let has_orchard = !pczt.orchard().actions().is_empty();
     let has_ironwood = !pczt.ironwood().actions().is_empty();
-    let mut u = Updater::new(pczt);
+    let mut u = Updater::new(pczt).map_err(|_| LeekError::Parse)?;
     if let Some(fvk) = &keys.orchard {
         let fill = |mut up: orchard::pczt::Updater<'_>| -> Result<(), orchard::pczt::UpdaterError> {
             let todo: Vec<usize> = up
@@ -84,6 +84,7 @@ pub fn prepare_for_signer(pczt: Pczt, ufvk: &str, seed_fp: &[u8; 32], account: u
         return Ok(pczt);
     }
     Updater::new(pczt)
+        .map_err(|_| LeekError::Parse)?
         .update_transparent_with(|mut up| {
             let mut found = Vec::new();
             for (i, input) in up.bundle().inputs().iter().enumerate() {
@@ -124,7 +125,7 @@ pub fn prepare_for_signer(pczt: Pczt, ufvk: &str, seed_fp: &[u8; 32], account: u
         .map_err(|_| LeekError::Parse)
 }
 
-fn search(tpub: &zcash_transparent::keys::AccountPubKey, hash: &[u8; 20]) -> Option<([u8; 33], u32, u32)> {
+fn search(tpub: &zcash_keys::keys::transparent::AccountPubKey, hash: &[u8; 20]) -> Option<([u8; 33], u32, u32)> {
     for scope in 0..=2 {
         for idx in 0..TRANSPARENT_SEARCH_LIMIT {
             let pk = derive_t_pubkey(tpub, scope, idx)?;

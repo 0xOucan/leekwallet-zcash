@@ -26,6 +26,7 @@ type Derivation = ([u8; 33], [u8; 32], Vec<u32>);
 fn t_derivations(p: &Pczt) -> Vec<Vec<Derivation>> {
     let mut out = Vec::new();
     Verifier::new(p.clone())
+        .unwrap()
         .with_transparent::<(), _>(|b| {
             for i in b.inputs() {
                 out.push(
@@ -42,11 +43,12 @@ fn t_derivations(p: &Pczt) -> Vec<Vec<Derivation>> {
 }
 
 fn strip_t(p: Pczt) -> Pczt {
-    Redactor::new(p).redact_transparent_with(|mut r| r.redact_inputs(|mut i| i.clear_bip32_derivation())).finish()
+    Redactor::new(p).unwrap().redact_transparent_with(|mut r| r.redact_inputs(|mut i| i.clear_bip32_derivation())).finish()
 }
 
 fn strip_shielded(p: Pczt) -> Pczt {
     Redactor::new(p)
+        .unwrap()
         .redact_orchard_with(|mut r| r.redact_actions(|mut a| a.clear_spend_zip32_derivation()))
         .redact_ironwood_with(|mut r| r.redact_actions(|mut a| a.clear_spend_zip32_derivation()))
         .finish()
@@ -74,6 +76,7 @@ fn a_zero_fingerprint_gets_ours_once_its_path_checks_out() {
     let derivs = t_derivations(&original);
     // What zkool2 writes: the right path under a zero fingerprint.
     let zeroed = Updater::new(strip_t(original.clone()))
+        .unwrap()
         .update_transparent_with(|mut u| {
             for (i, ds) in derivs.iter().enumerate() {
                 for (pk, _, path) in ds {
