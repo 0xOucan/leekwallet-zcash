@@ -7,6 +7,7 @@
 //! operations report progress through callbacks.
 
 pub mod authorize;
+pub mod fork_window;
 pub mod keys;
 pub mod lwd;
 pub mod seed_card;

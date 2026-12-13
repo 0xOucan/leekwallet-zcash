@@ -10,7 +10,7 @@ testnet since block 4,726,000. **It has no final mainnet height.** On
 |---|---|---|
 | The board signs v6 under NU8 | yes, simulator only so far | yes, simulator only: the branch id is the same |
 | The board notices an app without NU8 ("Update your app") | yes, from expiry 4,726,120 | no: it needs the final height |
-| `zecz` and the companion app (desktop, Android) build for NU8 | yes | no: upstream has no height, so they build for NU7 |
+| `zecz`, the companion app (desktop, Android) and the Chrome wallet build for NU8 | yes | no: upstream has no height, so they build for NU7 |
 | v7 transactions, PCZT v3, post-quantum addresses | refused | refused |
 
 - **v5 and v6 stay valid under NU8** and librustzcash still builds v6, so the
@@ -26,7 +26,7 @@ testnet since block 4,726,000. **It has no final mainnet height.** On
 - **The crates are pinned to a commit** of librustzcash's main branch
   (`9a8c4bfc`), because no `pczt` release knows NU8. It is for testing: a
   release waits for released crates.
-- **Not moved yet:** the Chrome engine and our Zodl and Zingo forks. On testnet
+- **Not moved yet:** our Zodl and Zingo forks. On testnet
   they still build for NU7, and nodes reject that.
 - **Fees** follow ZIP 2009 in those crates: from block 3,590,000 on mainnet and
   4,465,026 on testnet, a fifth of the old fee per action.

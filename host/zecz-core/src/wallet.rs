@@ -18,6 +18,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use pczt::roles::signer::Signer;
 use pczt::Pczt;
 use rand::{rand_core::UnwrapErr, rngs::SysRng};
+use zcash_client_backend::data_api::chain::{scan_cached_blocks, BlockCache as _};
 use zcash_client_backend::data_api::wallet::{
     create_pczt_from_proposal, extract_and_store_transaction_from_pczt, input_selection::GreedyInputSelector,
     input_selection::SpendPolicy, propose_transfer, redact_pczt_for_signer, ConfirmationsPolicy, SignerView,
@@ -42,6 +43,7 @@ use zip321::{Payment, TransactionRequest};
 use zip32::fingerprint::SeedFingerprint;
 
 use crate::authorize::{apply_zsig, prove_with, ProveEvent};
+use crate::fork_window;
 use crate::keys::DevAccount;
 use crate::lwd::{self, MemBlockCache, ScannedRange};
 use crate::zsig::{self, Zsig};
@@ -676,6 +678,25 @@ async fn send_raw(mut client: lwd::Client, raw: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// Scans [`fork_window::BRIDGE`] in one range, with the tree state before it.
+async fn scan_bridge(client: &mut lwd::Client, network: Network, cache: &MemBlockCache<'_>, db: &mut Db) -> Result<()> {
+    let (range, before) = fork_window::requests();
+    let mut stream = client.get_block_range(range).await?.into_inner();
+    let mut blocks = Vec::with_capacity(fork_window::BRIDGE.len());
+    while let Some(b) = stream.message().await? {
+        blocks.push(b);
+    }
+    let n = blocks.len();
+    if n != fork_window::BRIDGE.len() {
+        bail!("the server sent {n} of {} blocks", fork_window::BRIDGE.len());
+    }
+    let from = client.get_tree_state(before).await?.into_inner().to_chain_state().context("tree state")?;
+    cache.insert(blocks).await.map_err(|e| anyhow!("{e}"))?;
+    let start = BlockHeight::from_u32(fork_window::BRIDGE.start);
+    scan_cached_blocks(&network, cache, db, start, &from, n).map_err(|e| anyhow!("{e}"))?;
+    Ok(())
+}
+
 /// The server's chain tip height.
 async fn server_tip(network: Network, server: &str) -> Result<u32> {
     let mut client = connect_for(network, server).await?;
@@ -1013,9 +1034,18 @@ impl Wallet {
         on_event(SyncEvent::Started { server: self.profile.server.clone(), tip: tip.height });
         let cache = MemBlockCache::with_progress(|r| on_event(SyncEvent::Scanned(r)));
         *cache.tip.lock().unwrap() = Some(tip.height as u32);
-        zcash_client_backend::sync::run(&mut client, &self.profile.network, &cache, &mut self.db, batch)
-            .await
-            .map_err(|e| anyhow!("sync failed: {e}"))?;
+        let network = self.profile.network;
+        if let Err(e) = zcash_client_backend::sync::run(&mut client, &network, &cache, &mut self.db, batch).await {
+            if !fork_window::needs_bridge(network, tip.height as u32, &self.db.suggest_scan_ranges()?) {
+                bail!("sync failed: {e}");
+            }
+            scan_bridge(&mut client, network, &cache, &mut self.db)
+                .await
+                .with_context(|| format!("sync failed: {e}; and scanning over the testnet fork"))?;
+            zcash_client_backend::sync::run(&mut client, &network, &cache, &mut self.db, batch)
+                .await
+                .map_err(|e| anyhow!("sync failed: {e}"))?;
+        }
         let summary = self.fetch_transaction_data(&mut client).await?;
         on_event(SyncEvent::Transactions(summary));
         self.sync_status()

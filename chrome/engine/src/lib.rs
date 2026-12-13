@@ -26,6 +26,9 @@ pub mod zsig;
 #[path = "../../../host/zecz-core/src/authorize.rs"]
 pub mod authorize;
 
+#[path = "../../../host/zecz-core/src/fork_window.rs"]
+pub mod fork_window;
+
 #[path = "../../../host/zecz-core/src/keys.rs"]
 pub mod keys;
 

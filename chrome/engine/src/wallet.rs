@@ -26,6 +26,7 @@ use rand::{rand_core::UnwrapErr, rngs::SysRng};
 use rusqlite::{named_params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use zcash_client_backend::data_api::chain::{scan_cached_blocks, BlockCache as _};
 use zcash_client_backend::data_api::wallet::{
     create_pczt_from_proposal, extract_and_store_transaction_from_pczt, input_selection::GreedyInputSelector,
     input_selection::SpendPolicy, propose_transfer, redact_pczt_for_signer, ConfirmationsPolicy, SignerView,
@@ -52,6 +53,7 @@ use zip321::{Payment, TransactionRequest};
 use zip32::fingerprint::SeedFingerprint;
 
 use crate::authorize::{apply_zsig, prove_with, ProveEvent};
+use crate::fork_window;
 use crate::lwd::{self, MemBlockCache};
 use crate::store;
 use crate::zsig::{self, Zsig};
@@ -378,7 +380,7 @@ pub fn addresses_of(network: Network, ufvk: &UnifiedFullViewingKey) -> Result<Ad
     Ok(Addresses {
         unified: ua.encode(&network),
         diversifier_index: u128::from(idx).to_string(),
-        transparent: ua.transparent().map(|t| Address::Transparent(*t).encode(&network)),
+        transparent: ua.transparent().and_then(|t| t.legacy()).map(|t| Address::Transparent(*t).encode(&network)),
         orchard_only: ua_o.encode(&network),
     })
 }
@@ -426,11 +428,31 @@ pub async fn tip(server: &str) -> Result<TipInfo> {
     })
 }
 
+/// zecz `scan_bridge`: scans [`fork_window::BRIDGE`] in one range, with the tree state before it.
+async fn scan_bridge(client: &mut lwd::Client, network: Network, cache: &MemBlockCache<'_>, db: &mut Db<&mut Connection>) -> Result<()> {
+    let (range, before) = fork_window::requests();
+    let mut stream = client.get_block_range(range).await?.into_inner();
+    let mut blocks = Vec::with_capacity(fork_window::BRIDGE.len());
+    while let Some(b) = stream.message().await? {
+        blocks.push(b);
+    }
+    let n = blocks.len();
+    if n != fork_window::BRIDGE.len() {
+        bail!("the server sent {n} of {} blocks", fork_window::BRIDGE.len());
+    }
+    let from = client.get_tree_state(before).await?.into_inner().to_chain_state().context("tree state")?;
+    cache.insert(blocks).await.map_err(|e| anyhow!("{e}"))?;
+    let start = BlockHeight::from_u32(fork_window::BRIDGE.start);
+    scan_cached_blocks(&network, cache, db, start, &from, n).map_err(|e| anyhow!("{e}"))?;
+    Ok(())
+}
+
 /// A network upgrade's name, as the board shows it.
 pub fn upgrade_name(branch: BranchId) -> String {
     match branch {
         BranchId::Nu6_3 => "NU6.3".into(),
         BranchId::Nu7 => "NU7".into(),
+        BranchId::Nu8 => "NU8".into(),
         other => format!("{other:?}"),
     }
 }
@@ -657,7 +679,7 @@ impl Wallet {
             return Ok(DiversifiedAddress {
                 unified: ua.encode(&net),
                 diversifier_index: u128::from(j).to_string(),
-                transparent: ua.transparent().map(|t| Address::Transparent(*t).encode(&net)),
+                transparent: ua.transparent().and_then(|t| t.legacy()).map(|t| Address::Transparent(*t).encode(&net)),
             });
         }
         bail!("the wallet keeps handing out its default address")
@@ -708,7 +730,18 @@ impl Wallet {
         let network = self.network;
         let res = {
             let mut db = self.db();
-            zcash_client_backend::sync::run(&mut client, &network, &cache, &mut db, batch).await
+            let mut res = zcash_client_backend::sync::run(&mut client, &network, &cache, &mut db, batch).await;
+            if let Err(e) = &res {
+                if !lwd::cancel_requested() && fork_window::needs_bridge(network, tip, &db.suggest_scan_ranges()?) {
+                    let e = e.to_string();
+                    let bridged = scan_bridge(&mut client, network, &cache, &mut db).await;
+                    if !lwd::cancel_requested() {
+                        bridged.with_context(|| format!("sync failed: {e}; and scanning over the testnet fork"))?;
+                        res = zcash_client_backend::sync::run(&mut client, &network, &cache, &mut db, batch).await;
+                    }
+                }
+            }
+            res
         };
         let cancelled = match res {
             Ok(()) => false,
@@ -1244,8 +1277,8 @@ impl Wallet {
         if !full.sapling().spends().is_empty() {
             bail!("PCZT has Sapling spends; not supported");
         }
-        let sighash = Signer::new(full.clone()).map_err(|e| anyhow!("{e:?}"))?.shielded_sighash();
-        if sighash != Signer::new(view).map_err(|e| anyhow!("{e:?}"))?.shielded_sighash() {
+        let sighash = |p| Signer::new(p).and_then(|s| s.shielded_sighash()).map_err(|e| anyhow!("{e:?}"));
+        if sighash(full.clone())? != sighash(view)? {
             bail!("the unsigned PCZT does not match the pending one (sighash differs)");
         }
         let signed = apply_zsig(full, &z)?;
