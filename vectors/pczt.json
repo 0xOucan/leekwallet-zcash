@@ -1153,5 +1153,311 @@
     "consensus_branch_id": null,
     "fee": null,
     "outputs": []
+  },
+  {
+    "name": "iw_send_nu8",
+    "description": "Testnet: Ironwood send at the NU8 activation height (v6, branch 0x42e13092, expiry target + 120)",
+    "file": "pczt/iw_send_nu8.pczt",
+    "signer_mnemonic": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art",
+    "signer_passphrase": "",
+    "account": 0,
+    "network": "test",
+    "expect": "ok",
+    "sighash": "74cc607c17a7b6eff16f53cb81f1ce377f91cd25577bde71b5721f511363b9c1",
+    "consensus_branch_id": "42e13092",
+    "fee": 10000,
+    "outputs": [
+      {
+        "pool": "ironwood",
+        "kind": "external",
+        "address": "utest1lpcp9q0703pkz3g8cqn7gnedx35pfcps0uwm4a84cwz8sxpsm8yrgez2g0ncw9tf5a96fpazsftx8dqaqqaq0qdcwlmzsvds9uc4r9z3",
+        "value": 100000,
+        "memo": "LeekWallet Zcash NU8"
+      },
+      {
+        "pool": "ironwood",
+        "kind": "change",
+        "address": "",
+        "value": 890000,
+        "memo": ""
+      }
+    ]
+  },
+  {
+    "name": "iw_send_nu8_compact",
+    "description": "Vector iw_send_nu8 in the compact signer view (v2)",
+    "file": "pczt/iw_send_nu8_compact.pczt",
+    "signer_mnemonic": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art",
+    "signer_passphrase": "",
+    "account": 0,
+    "network": "test",
+    "expect": "ok",
+    "sighash": "74cc607c17a7b6eff16f53cb81f1ce377f91cd25577bde71b5721f511363b9c1",
+    "consensus_branch_id": "42e13092",
+    "fee": 10000,
+    "outputs": [
+      {
+        "pool": "ironwood",
+        "kind": "external",
+        "address": "utest1lpcp9q0703pkz3g8cqn7gnedx35pfcps0uwm4a84cwz8sxpsm8yrgez2g0ncw9tf5a96fpazsftx8dqaqqaq0qdcwlmzsvds9uc4r9z3",
+        "value": 100000,
+        "memo": "LeekWallet Zcash NU8"
+      },
+      {
+        "pool": "ironwood",
+        "kind": "change",
+        "address": "",
+        "value": 890000,
+        "memo": ""
+      }
+    ]
+  },
+  {
+    "name": "orchard_to_ironwood_nu8",
+    "description": "Testnet: Orchard note to an external Ironwood UA under NU8 (v6, branch 0x42e13092)",
+    "file": "pczt/orchard_to_ironwood_nu8.pczt",
+    "signer_mnemonic": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art",
+    "signer_passphrase": "",
+    "account": 0,
+    "network": "test",
+    "expect": "ok",
+    "sighash": "a9ac37919439e6f110c5b0abf34092e88ce2bc0924bbd4e1686d9aaa711c5aaf",
+    "consensus_branch_id": "42e13092",
+    "fee": 20000,
+    "outputs": [
+      {
+        "pool": "ironwood",
+        "kind": "external",
+        "address": "utest1lpcp9q0703pkz3g8cqn7gnedx35pfcps0uwm4a84cwz8sxpsm8yrgez2g0ncw9tf5a96fpazsftx8dqaqqaq0qdcwlmzsvds9uc4r9z3",
+        "value": 500000,
+        "memo": "out of Orchard, NU8"
+      },
+      {
+        "pool": "ironwood",
+        "kind": "change",
+        "address": "",
+        "value": 1480000,
+        "memo": ""
+      }
+    ]
+  },
+  {
+    "name": "t_shield_nu8",
+    "description": "Testnet: two transparent coins shielded under NU8 (v6, branch 0x42e13092)",
+    "file": "pczt/t_shield_nu8.pczt",
+    "signer_mnemonic": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art",
+    "signer_passphrase": "",
+    "account": 0,
+    "network": "test",
+    "expect": "ok",
+    "sighash": "42a8f124463dec5ff0febb9eebb7bd2ebf71bc7459164788d029f987bc088fad",
+    "consensus_branch_id": "42e13092",
+    "fee": 20000,
+    "outputs": [
+      {
+        "pool": "ironwood",
+        "kind": "change",
+        "address": "",
+        "value": 980000,
+        "memo": ""
+      }
+    ],
+    "t_inputs": [
+      {
+        "address": "tmBsTi2xWTjUdEXnuTceL7fecEQKeWaPDJd",
+        "value": 600000,
+        "scope": 0,
+        "index": 0,
+        "sighash": "810b1bfa94ac42233af090c1aa499db385131514115244085207feb49dcf47ad"
+      },
+      {
+        "address": "tmBQuXbCk8Etq6tftGe2QrYzmMn2NmJhuLz",
+        "value": 400000,
+        "scope": 1,
+        "index": 3,
+        "sighash": "f9452778909f562cc3f8d163ac008674e67d079a5e05458b241083d4369b26d0"
+      }
+    ]
+  },
+  {
+    "name": "t_shield_nu8_compact",
+    "description": "Vector t_shield_nu8 in the compact signer view (v2)",
+    "file": "pczt/t_shield_nu8_compact.pczt",
+    "signer_mnemonic": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art",
+    "signer_passphrase": "",
+    "account": 0,
+    "network": "test",
+    "expect": "ok",
+    "sighash": "42a8f124463dec5ff0febb9eebb7bd2ebf71bc7459164788d029f987bc088fad",
+    "consensus_branch_id": "42e13092",
+    "fee": 20000,
+    "outputs": [
+      {
+        "pool": "ironwood",
+        "kind": "change",
+        "address": "",
+        "value": 980000,
+        "memo": ""
+      }
+    ],
+    "t_inputs": [
+      {
+        "address": "tmBsTi2xWTjUdEXnuTceL7fecEQKeWaPDJd",
+        "value": 600000,
+        "scope": 0,
+        "index": 0,
+        "sighash": "810b1bfa94ac42233af090c1aa499db385131514115244085207feb49dcf47ad"
+      },
+      {
+        "address": "tmBQuXbCk8Etq6tftGe2QrYzmMn2NmJhuLz",
+        "value": 400000,
+        "scope": 1,
+        "index": 3,
+        "sighash": "f9452778909f562cc3f8d163ac008674e67d079a5e05458b241083d4369b26d0"
+      }
+    ]
+  },
+  {
+    "name": "iw_send_last_nu7",
+    "description": "Testnet: Ironwood send one block below NU8 (v6, branch 0x77190ad9, expiry target + 120)",
+    "file": "pczt/iw_send_last_nu7.pczt",
+    "signer_mnemonic": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art",
+    "signer_passphrase": "",
+    "account": 0,
+    "network": "test",
+    "expect": "ok",
+    "sighash": "2f8d8e37684795362d3dcc78d5ed5cc2a579d768bcae0a172390f8239222da18",
+    "consensus_branch_id": "77190ad9",
+    "fee": 10000,
+    "outputs": [
+      {
+        "pool": "ironwood",
+        "kind": "external",
+        "address": "utest1lpcp9q0703pkz3g8cqn7gnedx35pfcps0uwm4a84cwz8sxpsm8yrgez2g0ncw9tf5a96fpazsftx8dqaqqaq0qdcwlmzsvds9uc4r9z3",
+        "value": 100000,
+        "memo": "LeekWallet Zcash NU7"
+      },
+      {
+        "pool": "ironwood",
+        "kind": "change",
+        "address": "",
+        "value": 890000,
+        "memo": ""
+      }
+    ]
+  },
+  {
+    "name": "r_old_app_after_nu8",
+    "description": "Testnet: branch NU7 with expiry NU8 + 120: an app without NU8, past it",
+    "file": "pczt/r_old_app_after_nu8.pczt",
+    "signer_mnemonic": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art",
+    "signer_passphrase": "",
+    "account": 0,
+    "network": "test",
+    "expect": "app_outdated",
+    "sighash": null,
+    "consensus_branch_id": null,
+    "fee": null,
+    "outputs": []
+  },
+  {
+    "name": "r_old_app_after_nu8_compact",
+    "description": "Vector r_old_app_after_nu8 in the compact signer view (v2)",
+    "file": "pczt/r_old_app_after_nu8_compact.pczt",
+    "signer_mnemonic": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art",
+    "signer_passphrase": "",
+    "account": 0,
+    "network": "test",
+    "expect": "app_outdated",
+    "sighash": null,
+    "consensus_branch_id": null,
+    "fee": null,
+    "outputs": []
+  },
+  {
+    "name": "main_iw_send_nu8",
+    "description": "Mainnet: Ironwood send under NU8 (v6, branch 0x42e13092; the height is a proposal)",
+    "file": "pczt/main_iw_send_nu8.pczt",
+    "signer_mnemonic": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art",
+    "signer_passphrase": "",
+    "account": 0,
+    "network": "main",
+    "expect": "ok",
+    "sighash": "515211ef3a51e6f42cc39b8c7a6e71606c0b862dfe22b082260ba0608b85df69",
+    "consensus_branch_id": "42e13092",
+    "fee": 10000,
+    "outputs": [
+      {
+        "pool": "ironwood",
+        "kind": "external",
+        "address": "u1yr0x0lh5svjdqqq20rfgwzkyzy3wv94740zjgr07yjkngmpquc4gjzlsp32kscwtw6z43rtx9xzvf96l597m7ctv3v93m87tkqwzs2m9",
+        "value": 100000,
+        "memo": "LeekWallet Zcash NU8"
+      },
+      {
+        "pool": "ironwood",
+        "kind": "change",
+        "address": "",
+        "value": 890000,
+        "memo": ""
+      }
+    ]
+  },
+  {
+    "name": "main_iw_send_nu8_compact",
+    "description": "Vector main_iw_send_nu8 in the compact signer view (v2)",
+    "file": "pczt/main_iw_send_nu8_compact.pczt",
+    "signer_mnemonic": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art",
+    "signer_passphrase": "",
+    "account": 0,
+    "network": "main",
+    "expect": "ok",
+    "sighash": "515211ef3a51e6f42cc39b8c7a6e71606c0b862dfe22b082260ba0608b85df69",
+    "consensus_branch_id": "42e13092",
+    "fee": 10000,
+    "outputs": [
+      {
+        "pool": "ironwood",
+        "kind": "external",
+        "address": "u1yr0x0lh5svjdqqq20rfgwzkyzy3wv94740zjgr07yjkngmpquc4gjzlsp32kscwtw6z43rtx9xzvf96l597m7ctv3v93m87tkqwzs2m9",
+        "value": 100000,
+        "memo": "LeekWallet Zcash NU8"
+      },
+      {
+        "pool": "ironwood",
+        "kind": "change",
+        "address": "",
+        "value": 890000,
+        "memo": ""
+      }
+    ]
+  },
+  {
+    "name": "r_tx_v7",
+    "description": "Vector iw_send_nu8 with transaction version 7",
+    "file": "pczt/r_tx_v7.pczt",
+    "signer_mnemonic": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art",
+    "signer_passphrase": "",
+    "account": 0,
+    "network": "test",
+    "expect": "parse_error",
+    "sighash": null,
+    "consensus_branch_id": null,
+    "fee": null,
+    "outputs": []
+  },
+  {
+    "name": "r_t_repeated_outpoint",
+    "description": "Vector t_shield_nu8 with both transparent inputs spending the first one's coin",
+    "file": "pczt/r_t_repeated_outpoint.pczt",
+    "signer_mnemonic": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art",
+    "signer_passphrase": "",
+    "account": 0,
+    "network": "test",
+    "expect": "parse_error",
+    "sighash": null,
+    "consensus_branch_id": null,
+    "fee": null,
+    "outputs": []
   }
 ]

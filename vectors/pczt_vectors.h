@@ -225,5 +225,59 @@ static const zv_pczt_vector ZV_PCZT[] = {
   { "r_old_app_after_nu7", "../../vectors/pczt/r_old_app_after_nu7.pczt", "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art", "", 0, 1, -25,
     0, 0x00000000, 0, 0, { },
     0, { } },
+  { "iw_send_nu8", "../../vectors/pczt/iw_send_nu8.pczt", "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art", "", 0, 1, 0,
+    "74cc607c17a7b6eff16f53cb81f1ce377f91cd25577bde71b5721f511363b9c1", 0x42e13092, 10000, 2, {
+      { 2, 0, 100000, "utest1lpcp9q0703pkz3g8cqn7gnedx35pfcps0uwm4a84cwz8sxpsm8yrgez2g0ncw9tf5a96fpazsftx8dqaqqaq0qdcwlmzsvds9uc4r9z3", "LeekWallet Zcash NU8" },
+      { 2, 1, 890000, "", "" }, },
+    0, { } },
+  { "iw_send_nu8_compact", "../../vectors/pczt/iw_send_nu8_compact.pczt", "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art", "", 0, 1, 0,
+    "74cc607c17a7b6eff16f53cb81f1ce377f91cd25577bde71b5721f511363b9c1", 0x42e13092, 10000, 2, {
+      { 2, 0, 100000, "utest1lpcp9q0703pkz3g8cqn7gnedx35pfcps0uwm4a84cwz8sxpsm8yrgez2g0ncw9tf5a96fpazsftx8dqaqqaq0qdcwlmzsvds9uc4r9z3", "LeekWallet Zcash NU8" },
+      { 2, 1, 890000, "", "" }, },
+    0, { } },
+  { "orchard_to_ironwood_nu8", "../../vectors/pczt/orchard_to_ironwood_nu8.pczt", "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art", "", 0, 1, 0,
+    "a9ac37919439e6f110c5b0abf34092e88ce2bc0924bbd4e1686d9aaa711c5aaf", 0x42e13092, 20000, 2, {
+      { 2, 0, 500000, "utest1lpcp9q0703pkz3g8cqn7gnedx35pfcps0uwm4a84cwz8sxpsm8yrgez2g0ncw9tf5a96fpazsftx8dqaqqaq0qdcwlmzsvds9uc4r9z3", "out of Orchard, NU8" },
+      { 2, 1, 1480000, "", "" }, },
+    0, { } },
+  { "t_shield_nu8", "../../vectors/pczt/t_shield_nu8.pczt", "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art", "", 0, 1, 0,
+    "42a8f124463dec5ff0febb9eebb7bd2ebf71bc7459164788d029f987bc088fad", 0x42e13092, 20000, 1, {
+      { 2, 1, 980000, "", "" }, },
+    2, {
+      { 600000, 0, 0, "tmBsTi2xWTjUdEXnuTceL7fecEQKeWaPDJd", "810b1bfa94ac42233af090c1aa499db385131514115244085207feb49dcf47ad" },
+      { 400000, 1, 3, "tmBQuXbCk8Etq6tftGe2QrYzmMn2NmJhuLz", "f9452778909f562cc3f8d163ac008674e67d079a5e05458b241083d4369b26d0" }, } },
+  { "t_shield_nu8_compact", "../../vectors/pczt/t_shield_nu8_compact.pczt", "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art", "", 0, 1, 0,
+    "42a8f124463dec5ff0febb9eebb7bd2ebf71bc7459164788d029f987bc088fad", 0x42e13092, 20000, 1, {
+      { 2, 1, 980000, "", "" }, },
+    2, {
+      { 600000, 0, 0, "tmBsTi2xWTjUdEXnuTceL7fecEQKeWaPDJd", "810b1bfa94ac42233af090c1aa499db385131514115244085207feb49dcf47ad" },
+      { 400000, 1, 3, "tmBQuXbCk8Etq6tftGe2QrYzmMn2NmJhuLz", "f9452778909f562cc3f8d163ac008674e67d079a5e05458b241083d4369b26d0" }, } },
+  { "iw_send_last_nu7", "../../vectors/pczt/iw_send_last_nu7.pczt", "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art", "", 0, 1, 0,
+    "2f8d8e37684795362d3dcc78d5ed5cc2a579d768bcae0a172390f8239222da18", 0x77190ad9, 10000, 2, {
+      { 2, 0, 100000, "utest1lpcp9q0703pkz3g8cqn7gnedx35pfcps0uwm4a84cwz8sxpsm8yrgez2g0ncw9tf5a96fpazsftx8dqaqqaq0qdcwlmzsvds9uc4r9z3", "LeekWallet Zcash NU7" },
+      { 2, 1, 890000, "", "" }, },
+    0, { } },
+  { "r_old_app_after_nu8", "../../vectors/pczt/r_old_app_after_nu8.pczt", "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art", "", 0, 1, -25,
+    0, 0x00000000, 0, 0, { },
+    0, { } },
+  { "r_old_app_after_nu8_compact", "../../vectors/pczt/r_old_app_after_nu8_compact.pczt", "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art", "", 0, 1, -25,
+    0, 0x00000000, 0, 0, { },
+    0, { } },
+  { "main_iw_send_nu8", "../../vectors/pczt/main_iw_send_nu8.pczt", "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art", "", 0, 0, 0,
+    "515211ef3a51e6f42cc39b8c7a6e71606c0b862dfe22b082260ba0608b85df69", 0x42e13092, 10000, 2, {
+      { 2, 0, 100000, "u1yr0x0lh5svjdqqq20rfgwzkyzy3wv94740zjgr07yjkngmpquc4gjzlsp32kscwtw6z43rtx9xzvf96l597m7ctv3v93m87tkqwzs2m9", "LeekWallet Zcash NU8" },
+      { 2, 1, 890000, "", "" }, },
+    0, { } },
+  { "main_iw_send_nu8_compact", "../../vectors/pczt/main_iw_send_nu8_compact.pczt", "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art", "", 0, 0, 0,
+    "515211ef3a51e6f42cc39b8c7a6e71606c0b862dfe22b082260ba0608b85df69", 0x42e13092, 10000, 2, {
+      { 2, 0, 100000, "u1yr0x0lh5svjdqqq20rfgwzkyzy3wv94740zjgr07yjkngmpquc4gjzlsp32kscwtw6z43rtx9xzvf96l597m7ctv3v93m87tkqwzs2m9", "LeekWallet Zcash NU8" },
+      { 2, 1, 890000, "", "" }, },
+    0, { } },
+  { "r_tx_v7", "../../vectors/pczt/r_tx_v7.pczt", "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art", "", 0, 1, -10,
+    0, 0x00000000, 0, 0, { },
+    0, { } },
+  { "r_t_repeated_outpoint", "../../vectors/pczt/r_t_repeated_outpoint.pczt", "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art", "", 0, 1, -10,
+    0, 0x00000000, 0, 0, { },
+    0, { } },
 };
 #define ZV_PCZT_COUNT (sizeof ZV_PCZT / sizeof ZV_PCZT[0])

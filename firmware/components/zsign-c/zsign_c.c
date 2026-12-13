@@ -39,11 +39,15 @@
 
 #define BRANCH_NU6_3 0x37a5165bu
 #define BRANCH_NU7   0x77190ad9u
-/* The first NU7 block on each network, and the expiry delta of an app without
- * NU7's mainnet height: see built_by_old_app in zsign-rust. */
+#define BRANCH_NU8   0x42e13092u
+/* The first NU7 and NU8 block on each network, and the expiry delta of an app
+ * that does not know that height: see built_by_old_app in zsign-rust. NU8 has
+ * no final mainnet height yet (ZIP 280), so there is none here. */
 #define NU7_HEIGHT_MAIN 3543405u
 #define NU7_HEIGHT_TEST 4465026u
-#define OLD_APP_EXPIRY_DELTA 40u
+#define NU8_HEIGHT_TEST 4726000u
+#define NU6_3_EXPIRY_DELTA 40u
+#define NU7_EXPIRY_DELTA 120u
 #define V6_TX_VERSION 6u
 #define V6_VERSION_GROUP_ID 0xD884B698u
 #define MAX_MONEY 2100000000000000ull
@@ -80,6 +84,23 @@ static void digest_bytes(const uint8_t *b, size_t n, uint8_t out[32])
     blake2b_InitPersonal(&s, 32, "LeekZ_PCZT_bytes", 16);
     blake2b_Update(&s, b, n);
     blake2b_Final(&s, out, 32);
+}
+
+/* The consensus branches the board signs for, with the v6 format. */
+static int known_branch(uint32_t b)
+{
+    return b == BRANCH_NU6_3 || b == BRANCH_NU7 || b == BRANCH_NU8;
+}
+
+/* Same rule as built_by_old_app in zsign-rust. */
+static int built_by_old_app(uint32_t branch, uint32_t expiry, uint8_t net)
+{
+    if (branch == BRANCH_NU6_3)
+        return expiry >= (net == ZS_NET_MAIN ? NU7_HEIGHT_MAIN : NU7_HEIGHT_TEST) +
+                             NU6_3_EXPIRY_DELTA;
+    if (branch == BRANCH_NU7 && net != ZS_NET_MAIN)
+        return expiry >= NU8_HEIGHT_TEST + NU7_EXPIRY_DELTA;
+    return 0;
 }
 
 static int ct_eq(const uint8_t *a, const uint8_t *b, size_t n)
@@ -656,8 +677,7 @@ static int32_t prepare(zc_ctx *c)
     /* extract_tx_data: a known branch with Orchard protocol V3, and the v6
      * format (the v5 format, which librustzcash still extracts for an
      * Orchard-only bundle, is refused by both backends). */
-    if (z->g.consensus_branch_id != BRANCH_NU6_3 && z->g.consensus_branch_id != BRANCH_NU7)
-        goto out;
+    if (!known_branch(z->g.consensus_branch_id)) goto out;
     if (z->g.tx_version != V6_TX_VERSION || z->g.version_group_id != V6_VERSION_GROUP_ID)
         goto out;
     /* transparent into_parsed: Input::parse and Output::parse. The inputs
@@ -741,11 +761,9 @@ static int32_t check(zc_ctx *c, const uint8_t seed[64], uint32_t account, uint8_
     int32_t rc;
     uint32_t branch = z->g.consensus_branch_id;
 
-    if (branch != BRANCH_NU6_3 && branch != BRANCH_NU7) return ZS_E_UNSUPPORTED_BRANCH;
+    if (!known_branch(branch)) return ZS_E_UNSUPPORTED_BRANCH;
     if (z->g.coin_type != (net == ZS_NET_MAIN ? 133u : 1u)) return ZS_E_NETWORK;
-    if (branch == BRANCH_NU6_3 &&
-        z->g.expiry_height >= (net == ZS_NET_MAIN ? NU7_HEIGHT_MAIN : NU7_HEIGHT_TEST) + OLD_APP_EXPIRY_DELTA)
-        return ZS_E_APP_OUTDATED;
+    if (built_by_old_app(branch, z->g.expiry_height, net)) return ZS_E_APP_OUTDATED;
     if (zc_account_keys(seed, net == ZS_NET_MAIN ? 133 : 1, account, ask, &fvk) != 0)
         return ZS_E_INTERNAL;
     memzero(ask, sizeof ask);

@@ -158,6 +158,9 @@ int main(void)
     zreview_render(&s, ZS_NET_TEST, zreview_page_count(&s, ZS_NET_TEST) - 2, &p);
     CHECK(strstr(p.row[6], "public") != NULL, "fee page does not warn");
     CHECK(strstr(p.row[3], "NU7") != NULL, "upgrade name");
+    s.branch_id = 0x42e13092;
+    zreview_render(&s, ZS_NET_TEST, zreview_page_count(&s, ZS_NET_TEST) - 2, &p);
+    CHECK(strstr(p.row[3], "NU8") != NULL, "upgrade name under NU8");
     properties(&s, ZS_NET_TEST);
 
     printf("== shield: two transparent inputs into this wallet (roadmap 10.1)\n");

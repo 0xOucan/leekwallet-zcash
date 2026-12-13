@@ -26,8 +26,8 @@ use serde::Serialize;
 use shardtree::{store::memory::MemoryShardStore, ShardTree};
 use zcash_note_encryption::try_note_decryption;
 use zcash_primitives::transaction::builder::{BuildConfig, Builder, BundlePadding, PcztResult};
-use zcash_primitives::transaction::fees::zip317;
-use zcash_protocol::consensus::{BlockHeight, Network, NetworkConstants, NetworkType, Parameters};
+use zcash_primitives::transaction::fees::{fixed, zip317};
+use zcash_protocol::consensus::{BlockHeight, Network, NetworkConstants, NetworkType, NetworkUpgrade, Parameters};
 use zcash_protocol::memo::{Memo, MemoBytes};
 use zcash_protocol::value::Zatoshis;
 use zcash_transparent::address::TransparentAddress;
@@ -43,6 +43,14 @@ const H_TEST_NU7: u32 = 4_465_026;
 const H_MAIN_NU6_3: u32 = 3_520_000;
 const H_MAIN_LAST_NU6_3: u32 = 3_543_404;
 const H_MAIN_NU7: u32 = 3_543_405;
+/// NU8 on testnet (ZIP 280). Its mainnet height is not final: this is the one
+/// proposed in zcash/zips#1569, used only to build mainnet NU8 vectors. The
+/// device does not know it, and no check depends on it.
+const H_TEST_LAST_NU7: u32 = 4_725_999;
+const H_TEST_NU8: u32 = 4_726_000;
+const H_MAIN_NU8_PROPOSED: u32 = 3_685_000;
+/// The expiry delta upstream gives a NU7 or NU8 transaction.
+const NU7_EXPIRY_DELTA: u32 = 120;
 /// The expiry delta `iw_send_nu7` was generated with, before upstream made the
 /// default depend on the branch (120 blocks under NU7). Pinned so that vector
 /// stays byte-identical; `main_iw_send_nu7` carries the new default.
@@ -50,6 +58,24 @@ const OLD_EXPIRY_DELTA: u32 = 40;
 
 const TEST: Network = Network::TestNetwork;
 const MAIN: Network = Network::MainNetwork;
+
+/// `Network`, plus the proposed NU8 height on mainnet, which upstream leaves
+/// unset.
+#[derive(Clone, Copy)]
+struct Params(Network);
+
+impl Parameters for Params {
+    fn network_type(&self) -> NetworkType {
+        self.0.network_type()
+    }
+
+    fn activation_height(&self, nu: NetworkUpgrade) -> Option<BlockHeight> {
+        match (self.0, nu) {
+            (Network::MainNetwork, NetworkUpgrade::Nu8) => Some(BlockHeight::from_u32(H_MAIN_NU8_PROPOSED)),
+            _ => self.0.activation_height(nu),
+        }
+    }
+}
 
 const SENDER: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art";
 const RECIPIENT: &str = "zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo vote";
@@ -119,6 +145,12 @@ fn zip32_path(net: Network) -> Vec<u32> {
         zip32::ChildIndex::hardened(net.network_type().coin_type()).index(),
         zip32::ChildIndex::hardened(0).index(),
     ]
+}
+
+/// Each vector states its fee. The standard rule now depends on the height
+/// (ZIP 2009), which would change vectors that are already pinned.
+fn fixed_fee(fee: u64) -> fixed::FeeRule {
+    fixed::FeeRule::non_standard(Zatoshis::const_from_u64(fee))
 }
 
 /// A received Ironwood note plus a one-leaf tree to spend it from.
@@ -255,7 +287,7 @@ fn build_send_with(
     let change_addr = sender.fvk.address_at(0u32, Scope::Internal);
 
     let mut builder = Builder::new(
-        sender.net,
+        Params(sender.net),
         BlockHeight::from_u32(height),
         BuildConfig::Standard {
             sapling_anchor: None,
@@ -304,7 +336,7 @@ fn build_send_with(
     outputs.push(OutputSummary { pool: "ironwood", kind: "change", address: String::new(), value: change, memo: String::new() });
 
     let PcztResult { pczt_parts, .. } = builder
-        .build_for_pczt(rng(tag + 100), &zip317::FeeRule::standard())
+        .build_for_pczt(rng(tag + 100), &fixed_fee(fee))
         .unwrap();
     let pczt = Creator::build_from_parts(pczt_parts).unwrap();
     let pczt = IoFinalizer::new(pczt).finalize_io(rng(tag + 200)).unwrap();
@@ -313,6 +345,7 @@ fn build_send_with(
     let fp = SeedFingerprint::from_seed(&sender.seed).unwrap().to_bytes();
     let path = zip32_path(sender.net);
     let pczt = Updater::new(pczt)
+        .unwrap()
         .update_ironwood_with(|mut u| {
             let n = u.bundle().actions().len();
             for i in 0..n {
@@ -423,7 +456,7 @@ fn build_orchard_send(
     let change_addr = sender.fvk.address_at(0u32, Scope::Internal);
 
     let mut builder = Builder::new(
-        sender.net,
+        Params(sender.net),
         BlockHeight::from_u32(height),
         BuildConfig::Standard {
             sapling_anchor: None,
@@ -451,7 +484,7 @@ fn build_orchard_send(
     ];
 
     let PcztResult { pczt_parts, .. } = builder
-        .build_for_pczt(rng(tag + 100), &zip317::FeeRule::standard())
+        .build_for_pczt(rng(tag + 100), &fixed_fee(fee))
         .unwrap();
     let pczt = Creator::build_from_parts(pczt_parts).unwrap();
     let pczt = IoFinalizer::new(pczt).finalize_io(rng(tag + 200)).unwrap();
@@ -460,6 +493,7 @@ fn build_orchard_send(
     let zpath = zip32_path(sender.net);
     let external_ua = Some((recipient, ua.to_string()));
     let pczt = Updater::new(pczt)
+        .unwrap()
         .update_orchard_with(|u| annotate(u, fp, &zpath, &external_ua))
         .unwrap()
         .update_ironwood_with(|u| annotate(u, fp, &zpath, &external_ua))
@@ -489,6 +523,7 @@ fn compact_view(b: &Built) -> Built {
         }
     };
     let pczt = Redactor::new(b.pczt.clone())
+        .unwrap()
         .redact_sapling_with(|mut r| {
             r.clear_bsk();
             if v6 {
@@ -508,12 +543,12 @@ struct TCoin {
     value: u64,
 }
 
-fn t_account_key(a: &Account) -> zcash_transparent::keys::AccountPrivKey {
-    zcash_transparent::keys::AccountPrivKey::from_seed(&a.net, &a.seed, AccountId::ZERO).unwrap()
+fn t_account_key(a: &Account) -> zcash_keys::keys::transparent::AccountPrivKey {
+    zcash_keys::keys::transparent::AccountPrivKey::from_seed(&a.net, &a.seed, AccountId::ZERO).unwrap()
 }
 
 fn t_secret(a: &Account, scope: u32, index: u32) -> secp256k1::SecretKey {
-    use zcash_transparent::keys::{NonHardenedChildIndex, TransparentKeyScope};
+    use zcash_keys::keys::transparent::{NonHardenedChildIndex, TransparentKeyScope};
     t_account_key(a)
         .derive_secret_key(TransparentKeyScope::custom(scope).unwrap(), NonHardenedChildIndex::from_index(index).unwrap())
         .unwrap()
@@ -565,7 +600,7 @@ fn build_t_send(
     let spent = note.map(|v| ironwood_note(fvk, v, tag));
     let anchor = spent.as_ref().map_or(orchard::Anchor::empty_tree(), |s| s.1);
     let mut builder = Builder::new(
-        sender.net,
+        Params(sender.net),
         BlockHeight::from_u32(height),
         BuildConfig::Standard {
             sapling_anchor: None,
@@ -620,7 +655,7 @@ fn build_t_send(
     outputs.push(OutputSummary { pool: "ironwood", kind: "change", address: String::new(), value: change, memo: String::new() });
 
     let PcztResult { pczt_parts, .. } = builder
-        .build_for_pczt(rng(tag + 100), &zip317::FeeRule::standard())
+        .build_for_pczt(rng(tag + 100), &fixed_fee(fee))
         .unwrap();
     let pczt = Creator::build_from_parts(pczt_parts).unwrap();
     let pczt = IoFinalizer::new(pczt).finalize_io(rng(tag + 200)).unwrap();
@@ -628,6 +663,7 @@ fn build_t_send(
     let fp = SeedFingerprint::from_seed(&sender.seed).unwrap().to_bytes();
     let zpath = zip32_path(sender.net);
     let pczt = Updater::new(pczt)
+        .unwrap()
         .update_ironwood_with(|u| annotate(u, fp, &zpath, &external_ua))
         .unwrap()
         .update_transparent_with(|mut u| {
@@ -768,7 +804,7 @@ fn main() {
             account: 0,
             network: net_name(net),
             expect: "ok".into(),
-            sighash: Some(hex::encode(signer.shielded_sighash())),
+            sighash: Some(hex::encode(signer.shielded_sighash().unwrap())),
             consensus_branch_id: Some(format!("{:08x}", u32::from(*b.pczt.global().consensus_branch_id()))),
             fee: Some(b.fee),
             outputs: b.outputs.clone(),
@@ -814,6 +850,7 @@ fn main() {
     // 5. Vector 1 in the v2 compact form: cv_net and cmx redacted, decryptable
     // ciphertexts replaced by their memo plaintext, the anchor left absent.
     let compact = Redactor::new(a.pczt.clone())
+        .unwrap()
         .redact_ironwood_with(|mut r| {
             r.compact_resolvable_fields();
             r.clear_anchor();
@@ -1022,6 +1059,7 @@ fn main() {
     let spends = |p: &Pczt| {
         let mut v = Vec::new();
         pczt::roles::verifier::Verifier::new(p.clone())
+            .unwrap()
             .with_ironwood::<(), _>(|b| {
                 for a in b.actions() {
                     a.spend().verify_nullifier(Some(&sender.fvk))?;
@@ -1046,6 +1084,7 @@ fn main() {
     // so no other check looks at its rk: only the duplicate refuses it.
     let mut o_rk = None;
     pczt::roles::verifier::Verifier::new(d.pczt.clone())
+        .unwrap()
         .with_orchard::<(), _>(|b| {
             o_rk = b.actions().iter().find(|a| a.spend().verify_rk(Some(&sender.fvk)).is_ok()).map(|a| <[u8; 32]>::from(a.spend().rk()));
             Ok(())
@@ -1086,6 +1125,56 @@ fn main() {
     let to = build_send_expiring(65, H_TEST_LAST_NU6_3, H_TEST_NU7 + OLD_EXPIRY_DELTA, &sender, 1_000_000, Dest::Shielded(rcpt_ua.clone(), rcpt_addr), 100_000, "LeekWallet Zcash old app", 10_000);
     assert_eq!(branch_expiry(&to), (0x37a5_165b, H_TEST_NU7 + OLD_EXPIRY_DELTA));
     vs.push(refuse("r_old_app_after_nu7", "Testnet: branch NU6.3 with expiry NU7 + 40: an app without NU7, past it", &to.pczt.serialize().unwrap(), SENDER, "app_outdated"));
+
+    // NU8 (ZIP 280): v6 stays valid, under a new branch id. Either side of the
+    // activation height on testnet, the pools and transparent inputs under the
+    // new branch, and the app that missed the upgrade.
+    let n8 = build_send(70, H_TEST_NU8, &sender, 1_000_000, Dest::Shielded(rcpt_ua.clone(), rcpt_addr), 100_000, "LeekWallet Zcash NU8", 10_000);
+    assert_eq!(branch_expiry(&n8), (0x42e1_3092, H_TEST_NU8 + NU7_EXPIRY_DELTA));
+    let n8_bytes = push_ok("iw_send_nu8", "Testnet: Ironwood send at the NU8 activation height (v6, branch 0x42e13092, expiry target + 120)", &n8, &mut vs);
+    push_ok("iw_send_nu8_compact", "Vector iw_send_nu8 in the compact signer view (v2)", &compact_view(&n8), &mut vs);
+    let o8 = build_orchard_send(71, H_TEST_NU8, &sender, 2_000_000, &rcpt_ua, rcpt_addr, 500_000, "out of Orchard, NU8", 20_000);
+    assert_eq!(branch_expiry(&o8).0, 0x42e1_3092);
+    push_ok("orchard_to_ironwood_nu8", "Testnet: Orchard note to an external Ironwood UA under NU8 (v6, branch 0x42e13092)", &o8, &mut vs);
+    let s8 = build_t_send(72, H_TEST_NU8, &sender, &shield_coins, None, None, None, 20_000, TDeriv::Ours, None);
+    assert_eq!(branch_expiry(&s8).0, 0x42e1_3092);
+    push_ok("t_shield_nu8", "Testnet: two transparent coins shielded under NU8 (v6, branch 0x42e13092)", &s8, &mut vs);
+    push_ok("t_shield_nu8_compact", "Vector t_shield_nu8 in the compact signer view (v2)", &compact_view(&s8), &mut vs);
+    let l7 = build_send(73, H_TEST_LAST_NU7, &sender, 1_000_000, Dest::Shielded(rcpt_ua.clone(), rcpt_addr), 100_000, "LeekWallet Zcash NU7", 10_000);
+    assert_eq!(branch_expiry(&l7), (0x7719_0ad9, H_TEST_NU8 + NU7_EXPIRY_DELTA - 1));
+    push_ok("iw_send_last_nu7", "Testnet: Ironwood send one block below NU8 (v6, branch 0x77190ad9, expiry target + 120)", &l7, &mut vs);
+    let o7 = build_send_expiring(74, H_TEST_LAST_NU7, H_TEST_NU8 + NU7_EXPIRY_DELTA, &sender, 1_000_000, Dest::Shielded(rcpt_ua.clone(), rcpt_addr), 100_000, "LeekWallet Zcash old app", 10_000);
+    assert_eq!(branch_expiry(&o7), (0x7719_0ad9, H_TEST_NU8 + NU7_EXPIRY_DELTA));
+    vs.push(refuse("r_old_app_after_nu8", "Testnet: branch NU7 with expiry NU8 + 120: an app without NU8, past it", &o7.pczt.clone().serialize().unwrap(), SENDER, "app_outdated"));
+    vs.push(refuse("r_old_app_after_nu8_compact", "Vector r_old_app_after_nu8 in the compact signer view (v2)", &compact_view(&o7).pczt.serialize().unwrap(), SENDER, "app_outdated"));
+
+    // Mainnet under the same branch id. ZIP 280 gives one id for both
+    // networks, but no final mainnet height yet: the one here is the proposal.
+    let m8 = build_send(75, H_MAIN_NU8_PROPOSED, &m_sender, 1_000_000, Dest::Shielded(m_rcpt_ua.clone(), m_rcpt_addr), 100_000, "LeekWallet Zcash NU8", 10_000);
+    assert_eq!(branch_expiry(&m8).0, 0x42e1_3092);
+    push_ok_on(MAIN, "main_iw_send_nu8", "Mainnet: Ironwood send under NU8 (v6, branch 0x42e13092; the height is a proposal)", &m8, &mut vs);
+    push_ok_on(MAIN, "main_iw_send_nu8_compact", "Vector main_iw_send_nu8 in the compact signer view (v2)", &compact_view(&m8), &mut vs);
+
+    // NU8's own transaction format, v7, is not signed: the version alone
+    // (the first body byte) is enough to refuse it.
+    let mut v7 = n8_bytes.clone();
+    assert_eq!(v7[8], 6, "tx_version is the first field");
+    v7[8] = 7;
+    vs.push(refuse("r_tx_v7", "Vector iw_send_nu8 with transaction version 7", &v7, SENDER, "parse_error"));
+
+    // ZIP 374, "Repeated outpoints": every role refuses two transparent
+    // inputs that spend the same coin. The second input's outpoint is
+    // replaced by the first's (txid, then the index as a varint).
+    let outpoint = |i: u8| {
+        let mut b = vec![0u8; 33];
+        b[0] = 72;
+        b[1] = i;
+        b[31] = 0x7a;
+        b[32] = i;
+        b
+    };
+    let s8_bytes = s8.pczt.clone().serialize().unwrap();
+    vs.push(refuse("r_t_repeated_outpoint", "Vector t_shield_nu8 with both transparent inputs spending the first one's coin", &patch_unique(&s8_bytes, &outpoint(1), &outpoint(0)), SENDER, "parse_error"));
 
     fs::write(format!("{dir}/pczt.json"), serde_json::to_string_pretty(&vs).unwrap() + "\n").unwrap();
     fs::write(format!("{dir}/pczt_vectors.h"), c_header(&vs)).unwrap();
