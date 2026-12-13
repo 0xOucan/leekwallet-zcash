@@ -54,7 +54,7 @@ pub(crate) fn parse_pczt(bytes: &[u8]) -> Result<Pczt, LeekError> {
 /// The shielded sighash, which (ZIP 244, v6) also commits to every
 /// transparent input's amount and script.
 pub(crate) fn shielded_sighash(pczt: Pczt) -> Result<[u8; 32], LeekError> {
-    Ok(Signer::new(pczt).map_err(signer_error)?.shielded_sighash())
+    Signer::new(pczt).and_then(|s| s.shielded_sighash()).map_err(signer_error)
 }
 
 fn signer_error(e: pczt::roles::signer::Error) -> LeekError {
@@ -159,6 +159,7 @@ fn add_transparent_preimages(pczt: Pczt, entries: &[Entry]) -> Result<Pczt, Leek
         return Err(LeekError::SignatureInvalid);
     }
     Ok(pczt::roles::updater::Updater::new(pczt)
+        .map_err(|_| LeekError::Parse)?
         .update_transparent_with(|mut u| {
             for (i, pk) in &ts {
                 u.update_input_with(*i, |mut iu| {
@@ -183,6 +184,7 @@ fn check_complete(pczt: &Pczt) -> Result<(), LeekError> {
         return Ok(());
     }
     Verifier::new(pczt.clone())
+        .map_err(|_| LeekError::Parse)?
         .with_transparent(|b| {
             if b.inputs().iter().any(|i| i.partial_signatures().is_empty()) {
                 return Err(pczt::roles::verifier::TransparentError::Custom(LeekError::SignatureMissing));

@@ -53,7 +53,9 @@ pub fn compact_view(pczt: &[u8]) -> Result<Vec<u8>, String> {
         }
     }
 
+    // Every caller parsed this PCZT, which checks the same invariants.
     Redactor::new(pczt)
+        .expect("a parsed PCZT is valid")
         .redact_global_with(|mut r| r.redact_proprietary(PROPRIETARY_PROPOSAL_INFO))
         .redact_transparent_with(|mut r| {
             r.redact_outputs(|mut o| o.redact_proprietary(PROPRIETARY_OUTPUT_INFO));
@@ -112,6 +114,7 @@ pub fn apply_signatures_to(pczt: &[u8], sent: &[u8], zsig: &[u8]) -> Result<Vec<
             return Err(format!("transparent signature for input {i}, but the PCZT has {n} inputs"));
         }
         parsed = pczt::roles::updater::Updater::new(parsed)
+            .map_err(|e| format!("PCZT: {e:?}"))?
             .update_transparent_with(|mut u| {
                 for (i, pk) in &ts {
                     u.update_input_with(*i, |mut iu| {
@@ -129,8 +132,9 @@ pub fn apply_signatures_to(pczt: &[u8], sent: &[u8], zsig: &[u8]) -> Result<Vec<
         // Parsing resolves the compacted fields, so this is the full sighash
         // (with transparent inputs it commits to their amounts and scripts).
         let view = Pczt::parse(sent).map_err(|e| format!("sent PCZT: {e:?}"))?;
-        let view_sighash = Signer::new(view).map_err(|e| format!("Signer: {e:?}"))?.shielded_sighash();
-        if view_sighash != signer.shielded_sighash() {
+        let sighash = |s: &Signer| s.shielded_sighash().map_err(|e| format!("sighash: {e:?}"));
+        let view = Signer::new(view).map_err(|e| format!("Signer: {e:?}"))?;
+        if sighash(&view)? != sighash(&signer)? {
             return Err("the PCZT sent to the device is a different transaction".into());
         }
     }

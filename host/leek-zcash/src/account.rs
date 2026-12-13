@@ -16,8 +16,9 @@ pub const KEY_SOURCE: &str = "leekwallet";
 /// The transparent inputs the board holds in one PCZT (`ZS_MAX_T_INPUTS`).
 pub const MAX_TRANSPARENT_INPUTS: usize = 16;
 
-/// Branch IDs signed by firmware that predates reporting them: NU6.3 and NU7.
-pub const KNOWN_BRANCH_IDS: [u32; 2] = [0x37a5_165b, 0x7719_0ad9];
+/// Branch IDs the current firmware signs: NU6.3, NU7 and NU8. The board's own
+/// list ([`Features::branch_ids`]) decides; this is the default without one.
+pub const KNOWN_BRANCH_IDS: [u32; 3] = [0x37a5_165b, 0x7719_0ad9, 0x42e1_3092];
 
 /// The largest PCZT the board accepts (`ZCASH_PCZT_MAX`).
 pub const MAX_PCZT_BYTES: usize = 512 * 1024;

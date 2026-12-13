@@ -27,7 +27,7 @@ use zcash_protocol::consensus::BlockHeight;
 use zcash_protocol::value::Zatoshis;
 use zcash_protocol::ShieldedPool;
 use zcash_transparent::bundle::{OutPoint, TxOut};
-use zcash_transparent::keys::TransparentKeyScope;
+use zcash_keys::keys::transparent::TransparentKeyScope;
 use zecz::keys::DevAccount;
 use zecz::lwd::MemBlockCache;
 use zecz::wallet::{AccountBirthday, AccountSpec};
@@ -75,31 +75,39 @@ pub fn spec() -> AccountSpec {
 pub fn t_address() -> String {
     let ufvk = UnifiedFullViewingKey::decode(&TEST, &spec().ufvk).unwrap();
     let (ua, _) = ufvk.default_address(UnifiedAddressRequest::custom(Require, Omit, Require).unwrap()).unwrap();
-    Address::Transparent(*ua.transparent().unwrap()).encode(&TEST)
+    Address::Transparent(*ua.transparent().unwrap().legacy().unwrap()).encode(&TEST)
 }
 
 pub fn db(profile: &Profile) -> WalletDb<rusqlite::Connection, Network, SystemClock, UnwrapErr<SysRng>> {
     WalletDb::for_path(profile.db_path(), profile.network, SystemClock, UnwrapErr(SysRng)).unwrap()
 }
 
-/// Moves a wallet's chain tip and scans one empty block there, as a sync does:
+/// Scans the empty blocks `from..=to`.
+fn scan_empty(db: &mut WalletDb<rusqlite::Connection, Network, SystemClock, UnwrapErr<SysRng>>, net: Network, from: u32, to: u32) {
+    let hash = |h: u32| [&h.to_le_bytes()[..], &[2; 28]].concat();
+    let blocks = (from..=to)
+        .map(|h| CompactBlock {
+            height: u64::from(h),
+            hash: hash(h),
+            prev_hash: hash(h - 1),
+            time: 1_760_000_000,
+            chain_metadata: Some(ChainMetadata::default()),
+            ..Default::default()
+        })
+        .collect::<Vec<_>>();
+    let n = blocks.len();
+    let cache = MemBlockCache::with_progress(|_| {});
+    tokio::runtime::Runtime::new().unwrap().block_on(cache.insert(blocks)).unwrap();
+    let state = ChainState::empty(BlockHeight::from_u32(from - 1), BlockHash(hash(from - 1).try_into().unwrap()));
+    scan_cached_blocks(&net, &cache, db, BlockHeight::from_u32(from), &state, n).unwrap();
+}
+
+/// Moves a wallet's chain tip and scans the empty blocks below it, as a sync does:
 /// the wallet calls a transaction expired from the blocks it has scanned.
 pub fn set_tip(profile: &Profile, tip: u32) {
     let mut db = db(profile);
     db.update_chain_tip(BlockHeight::from_u32(tip)).unwrap();
-    let block = CompactBlock {
-        height: u64::from(tip),
-        hash: vec![4; 32],
-        prev_hash: vec![3; 32],
-        time: 1_760_000_000,
-        chain_metadata: Some(ChainMetadata::default()),
-        ..Default::default()
-    };
-    let cache = MemBlockCache::with_progress(|_| {});
-    tokio::runtime::Runtime::new().unwrap().block_on(cache.insert(vec![block])).unwrap();
-    let from = ChainState::empty(BlockHeight::from_u32(tip - 1), BlockHash([3; 32]));
-    let net = profile.network;
-    scan_cached_blocks(&net, &cache, &mut db, BlockHeight::from_u32(tip), &from, 1).unwrap();
+    scan_empty(&mut db, profile.network, tip - 20, tip);
 }
 
 /// A device-account wallet (abandon-art account 0) synced to [`TIP`], whose
@@ -122,25 +130,13 @@ pub fn wallet_with_coin_at(dir: &std::path::Path, value: u64, net: Network, tip:
 
     let mut db = db(&profile);
     db.update_chain_tip(BlockHeight::from_u32(tip)).unwrap();
-    // One empty block scanned below the tip: the note commitment trees get a
-    // checkpoint, so the wallet has an anchor and a target height.
-    let scanned = tip - 20;
-    let block = CompactBlock {
-        height: u64::from(scanned),
-        hash: vec![2; 32],
-        prev_hash: vec![1; 32],
-        time: 1_760_000_000,
-        chain_metadata: Some(ChainMetadata::default()),
-        ..Default::default()
-    };
-    let cache = MemBlockCache::with_progress(|_| {});
-    tokio::runtime::Runtime::new().unwrap().block_on(cache.insert(vec![block])).unwrap();
-    let from = ChainState::empty(BlockHeight::from_u32(scanned - 1), BlockHash([1; 32]));
-    scan_cached_blocks(&net, &cache, &mut db, BlockHeight::from_u32(scanned), &from, 1).unwrap();
+    // Scanned up to the tip, as a sync leaves it: the wallet takes its anchor
+    // only from a tree state with no unscanned block up to the policy depth.
+    scan_empty(&mut db, net, tip - 20, tip);
     let account = db.get_account_ids().unwrap()[0];
     let ufvk = UnifiedFullViewingKey::decode(&net, &spec.ufvk).unwrap();
     let (ua, _) = ufvk.default_address(UnifiedAddressRequest::custom(Require, Omit, Require).unwrap()).unwrap();
-    let taddr = *ua.transparent().unwrap();
+    let taddr = *ua.transparent().unwrap().legacy().unwrap();
     let coin = WalletTransparentOutput::from_parts(
         OutPoint::new(COIN_TXID, 0),
         TxOut::new(Zatoshis::from_u64(value).unwrap(), taddr.script().into()),

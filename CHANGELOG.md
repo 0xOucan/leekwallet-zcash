@@ -8,6 +8,22 @@ are released in
 
 ## Unreleased
 
+- **NU8 on testnet** (ZIP 280, active since block 4,726,000). Both signers
+  accept its branch id, `0x42e13092`, for v6 transactions, which stay valid;
+  v7 is still refused. The review's "Fee & network" page says NU8. A NU7
+  transaction that only an app without NU8 builds is refused with "Update your
+  app", on testnet: mainnet has no final height yet. Simulator and host tests
+  only: no board has signed on NU8 yet.
+- **Stricter PCZT parsing.** Both signers refuse two transparent inputs that
+  spend the same coin (ZIP 374, "Repeated outpoints"), undefined
+  `tx_modifiable` bits, and a transaction version its encoding does not carry.
+- **Host crates on a librustzcash commit that knows NU8** (`9a8c4bfc`), until
+  `pczt` is released with it. Rust 1.91 or newer. **Opening a wallet with this
+  version is one-way**: it adds database migrations, and older apps cannot open
+  it afterwards. Copy the wallet folder first (docs/zcash/MAINNET.md). The
+  desktop and Android companion app and `zecz` use it. The Chrome engine and
+  our Zodl and Zingo forks have not moved: nodes reject what they send on
+  testnet since NU8.
 - **`zecz` over Bluetooth (new, not yet tested on the board).** Every
   command that talks to the board (`device-init`, `device-show-address`,
   `sign-device`, and the new `device-features`) takes `--ble` (or

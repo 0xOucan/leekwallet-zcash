@@ -515,6 +515,24 @@ static void empty_bundle(zc_pczt *z, zc_obundle *b, uint8_t flags, uint8_t nv)
     b->note_version = nv;
 }
 
+/* What pczt::Pczt::validate and the encodings' version check refuse on every
+ * PCZT: undefined tx_modifiable bits (3 to 6), two transparent inputs that
+ * spend one outpoint (ZIP 374, "Repeated outpoints"), and a transaction
+ * version the encoding does not carry (v1: 5 only; v2: 5 or 6). Inputs past
+ * the cap are counted but not kept; such a PCZT is refused either way. */
+static int valid(const zc_pczt *z)
+{
+    int n = z->n_tin < ZC_MAX_T_INPUTS ? z->n_tin : ZC_MAX_T_INPUTS;
+    if (z->g.tx_modifiable & 0x78) return 0;
+    if (z->g.tx_version != 5 && (z->version == 1 || z->g.tx_version != 6)) return 0;
+    for (int i = 0; i < n; i++)
+        for (int j = i + 1; j < n; j++)
+            if (z->tin[i].prevout_index == z->tin[j].prevout_index &&
+                memcmp(z->tin[i].prevout_txid, z->tin[j].prevout_txid, 32) == 0)
+                return 0;
+    return 1;
+}
+
 int zc_pczt_read(const uint8_t *buf, size_t len, zc_pczt *z)
 {
     if (!buf || !z) return ZC_R_PARSE;
@@ -544,5 +562,6 @@ int zc_pczt_read(const uint8_t *buf, size_t len, zc_pczt *z)
         SETERR(&r, ZC_R_PARSE);
         return ZC_R_PARSE;
     }
+    if (!valid(z)) return ZC_R_PARSE;
     return r.over_cap ? ZC_R_TOO_MANY : ZC_R_OK;
 }

@@ -14,7 +14,7 @@ use std::fs;
 use orchard::keys::{FullViewingKey, Scope, SpendingKey};
 use serde::Serialize;
 use zcash_keys::address::Address;
-use zcash_transparent::keys::IncomingViewingKey;
+use zcash_keys::keys::transparent::IncomingViewingKey;
 use zcash_keys::keys::{ReceiverRequirement, UnifiedAddressRequest, UnifiedFullViewingKey, UnifiedSpendingKey};
 use zcash_protocol::consensus::{MainNetwork, NetworkConstants, Parameters, TestNetwork};
 use zcash_transparent::address::TransparentAddress;
@@ -69,7 +69,7 @@ fn vector<P: Parameters>(params: &P, net: &str, name: &str, mnemonic: &str, pass
     let taddr = tpub
         .derive_external_ivk()
         .unwrap()
-        .derive_address(zcash_transparent::keys::NonHardenedChildIndex::ZERO)
+        .derive_address(zcash_keys::keys::transparent::NonHardenedChildIndex::ZERO)
         .unwrap();
 
     let TransparentAddress::PublicKeyHash(t_hash) = taddr else { panic!("p2pkh") };

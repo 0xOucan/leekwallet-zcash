@@ -20,7 +20,7 @@ use pczt::Pczt;
 use zcash_address::unified::{self, Container, Encoding};
 use zcash_protocol::consensus::{MainNetwork, NetworkType, TestNetwork};
 use zcash_transparent::address::TransparentAddress;
-use zcash_transparent::keys::{AccountPrivKey, NonHardenedChildIndex, TransparentKeyScope};
+use zcash_keys::keys::transparent::{AccountPrivKey, NonHardenedChildIndex, TransparentKeyScope};
 use zip32::fingerprint::SeedFingerprint;
 use zip32::AccountId;
 
@@ -53,26 +53,39 @@ pub const ZS_E_INTERNAL: i32 = -23;
 pub const ZS_E_DUPLICATE_RK: i32 = -24;
 pub const ZS_E_APP_OUTDATED: i32 = -25;
 
-/// NU6.3 (Ironwood) and NU7. Anything else is refused: an older branch id
-/// would produce a signature for a transaction the network rejects, or one
+/// NU6.3 (Ironwood), NU7 and NU8. Anything else is refused: an older branch
+/// id would produce a signature for a transaction the network rejects, or one
 /// meant for a chain this firmware does not know.
-const ALLOWED_BRANCHES: [u32; 2] = [0x37a5_165b, 0x7719_0ad9];
+const ALLOWED_BRANCHES: [u32; 3] = [BRANCH_NU6_3, BRANCH_NU7, BRANCH_NU8];
 
-/// NU6.3's branch id, and the first NU7 block on each network.
 const BRANCH_NU6_3: u32 = 0x37a5_165b;
+const BRANCH_NU7: u32 = 0x7719_0ad9;
+/// One branch id for both networks (ZIP 280). v6 stays valid under NU8; its
+/// own v7 format is refused like any other version.
+const BRANCH_NU8: u32 = 0x42e1_3092;
+/// The first NU7 and NU8 block on each network. NU8 has no final mainnet
+/// height yet (ZIP 280), so there is none here: add it when there is.
 const NU7_HEIGHT_MAIN: u32 = 3_543_405;
 const NU7_HEIGHT_TEST: u32 = 4_465_026;
-/// The expiry delta of an app without NU7's mainnet height.
-const OLD_APP_EXPIRY_DELTA: u32 = 40;
+const NU8_HEIGHT_TEST: u32 = 4_726_000;
+/// The expiry deltas of an app that does not know the next upgrade's height.
+const NU6_3_EXPIRY_DELTA: u32 = 40;
+const NU7_EXPIRY_DELTA: u32 = 120;
 
-/// A NU6.3 transaction an app built for a target height at or past NU7: that
-/// app adds 40 to its target height, so its expiry is at least activation + 40.
-/// The last block that can still mine NU6.3 gives activation + 39, which passes.
+/// A transaction an app built under one upgrade's branch for a target height
+/// at or past the next one: that app adds the branch's delta to its target
+/// height, so its expiry is at least activation + delta. The last block that
+/// can still mine the old branch gives activation + delta - 1, which passes.
 /// The board has no clock; this is how it notices such an app. Guidance, not a
 /// security boundary: a host can set any expiry. Same rule in zsign-c.
 fn built_by_old_app(branch: u32, expiry: u32, net: NetworkType) -> bool {
-    let nu7 = if matches!(net, NetworkType::Main) { NU7_HEIGHT_MAIN } else { NU7_HEIGHT_TEST };
-    branch == BRANCH_NU6_3 && expiry >= nu7 + OLD_APP_EXPIRY_DELTA
+    let main = matches!(net, NetworkType::Main);
+    let nu7 = if main { NU7_HEIGHT_MAIN } else { NU7_HEIGHT_TEST };
+    match branch {
+        BRANCH_NU6_3 => expiry >= nu7 + NU6_3_EXPIRY_DELTA,
+        BRANCH_NU7 if !main => expiry >= NU8_HEIGHT_TEST + NU7_EXPIRY_DELTA,
+        _ => false,
+    }
 }
 
 /// The only transaction format the device signs (ZIP 229). librustzcash
@@ -374,7 +387,7 @@ fn check_transparent(
     let coin = coin_type(net);
     let mut err = 0;
     let mut tins = Vec::new();
-    let r = Verifier::new(pczt.clone()).with_transparent::<(), _>(|b| {
+    let r = Verifier::new(pczt.clone()).map_err(|_| ZS_E_PARSE)?.with_transparent::<(), _>(|b| {
         let mut f = || -> Result<(), i32> {
             for (inp, rin) in b.inputs().iter().zip(raw.iter()) {
                 if inp.sighash_type().encode() != SIGHASH_ALL {
@@ -492,7 +505,7 @@ fn check(ctx: &ZsCtx, seed: &[u8; 64], account: u32, net: NetworkType, out: &mut
     }
 
     let mut err: i32 = 0;
-    let verifier = Verifier::new(pczt.clone());
+    let verifier = Verifier::new(pczt.clone()).map_err(|_| ZS_E_PARSE)?;
     let verifier = verifier.with_orchard::<(), _>(|b| {
         check_bundle(b, ZS_POOL_ORCHARD, &mut acc).map_err(|e| { err = e; OrchardError::Custom(()) })
     });
@@ -541,7 +554,7 @@ fn check(ctx: &ZsCtx, seed: &[u8; 64], account: u32, net: NetworkType, out: &mut
     out.n_dummies = acc.n_dummies;
     out.total_in = acc.total_in;
     out.fee = fee;
-    out.sighash = signer.shielded_sighash();
+    out.sighash = signer.shielded_sighash().map_err(|_| ZS_E_PARSE)?;
     for (slot, (pool, kind, value, addr, mk, memo)) in out.outputs.iter_mut().zip(acc.outputs.iter()) {
         slot.pool = *pool;
         slot.kind = *kind;
@@ -566,7 +579,10 @@ fn parse_exact(bytes: &[u8]) -> Option<Pczt> {
     match u32::from_le_bytes(bytes[4..8].try_into().ok()?) {
         1 => {
             let (v1, rest) = postcard::take_from_bytes::<pczt::v1::Pczt>(body).ok()?;
-            rest.is_empty().then(|| Pczt::from(v1))
+            if !rest.is_empty() {
+                return None;
+            }
+            Pczt::try_from(v1).ok()
         }
         2 => {
             // The v2 body is converted by a crate-private step, so parse it
@@ -731,6 +747,7 @@ pub unsafe extern "C" fn zs_pczt_sign(
 fn t_paths(pczt: &Pczt) -> Result<Vec<(u32, u32)>, ()> {
     let mut paths = Vec::new();
     Verifier::new(pczt.clone())
+        .map_err(|_| ())?
         .with_transparent::<(), _>(|b| {
             for inp in b.inputs() {
                 let (_, d) = inp.bip32_derivation().iter().next().ok_or(TransparentError::Custom(()))?;

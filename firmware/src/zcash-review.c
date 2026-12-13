@@ -48,6 +48,7 @@ static const char *branch_name(uint32_t id)
     switch (id) {
         case 0x37a5165b: return "NU6.3";
         case 0x77190ad9: return "NU7";
+        case 0x42e13092: return "NU8";
     }
     return "unknown";
 }

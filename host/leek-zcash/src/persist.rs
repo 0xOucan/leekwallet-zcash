@@ -28,7 +28,7 @@ const HEADER_LEN: usize = 4 + 1 + 32 + 32;
 /// are, before proofs and signatures.
 pub(crate) fn pczt_txid(pczt: &Pczt) -> Result<[u8; 32], LeekError> {
     let data = pczt.clone().into_effects().map_err(|_| LeekError::Parse)?;
-    let digests = data.digest(TxIdDigester);
+    let digests = data.digest(TxIdDigester, &()).map_err(|_| LeekError::Parse)?;
     // None only for a version ZIP 244 has no txid for; the board signs v5 and
     // v6, and a PCZT is v5 or later by construction.
     let txid = to_txid(data.version(), data.consensus_branch_id(), &digests).ok_or(LeekError::Parse)?;
@@ -208,7 +208,8 @@ pub fn check_mined(signed_tx: &[u8], mined_tx: &[u8]) -> Result<MinedCheck, Leek
     if ours.txid() != mined.txid() {
         return Ok(MinedCheck::Different);
     }
-    if ours.auth_commitment().as_bytes() == mined.auth_commitment().as_bytes() {
+    let auth = |tx: &Transaction| tx.auth_commitment(&()).map_err(|_| LeekError::Parse);
+    if auth(&ours)?.as_bytes() == auth(&mined)?.as_bytes() {
         Ok(MinedCheck::Identical)
     } else {
         Ok(MinedCheck::SameEffectsOtherAuth)

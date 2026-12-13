@@ -512,7 +512,7 @@ fn addresses_of(network: Network, ufvk: &UnifiedFullViewingKey) -> Result<Addres
     Ok(Addresses {
         unified: ua.encode(&network),
         diversifier_index: u128::from(idx),
-        transparent: ua.transparent().map(|t| Address::Transparent(*t).encode(&network)),
+        transparent: ua.transparent().and_then(|t| t.legacy()).map(|t| Address::Transparent(*t).encode(&network)),
         orchard_only: ua_o.encode(&network),
     })
 }
@@ -586,6 +586,7 @@ pub fn upgrade_name(branch: BranchId) -> String {
     match branch {
         BranchId::Nu6_3 => "NU6.3".into(),
         BranchId::Nu7 => "NU7".into(),
+        BranchId::Nu8 => "NU8".into(),
         other => format!("{other:?}"),
     }
 }
@@ -852,7 +853,7 @@ impl Wallet {
             return Ok(DiversifiedAddress {
                 unified: ua.encode(&net),
                 diversifier_index: u128::from(j),
-                transparent: ua.transparent().map(|t| Address::Transparent(*t).encode(&net)),
+                transparent: ua.transparent().and_then(|t| t.legacy()).map(|t| Address::Transparent(*t).encode(&net)),
             });
         }
         bail!("the wallet keeps handing out its default address")
@@ -1510,8 +1511,8 @@ impl Wallet {
                 check_pczt_broadcastable(self.profile.network, &full, tip)?;
             }
         }
-        let sighash = Signer::new(full.clone()).map_err(|e| anyhow!("{e:?}"))?.shielded_sighash();
-        if sighash != Signer::new(view).map_err(|e| anyhow!("{e:?}"))?.shielded_sighash() {
+        let sighash = |p| Signer::new(p).and_then(|s| s.shielded_sighash()).map_err(|e| anyhow!("{e:?}"));
+        if sighash(full.clone())? != sighash(view)? {
             bail!("the unsigned PCZT does not match the pending one (sighash differs)");
         }
 

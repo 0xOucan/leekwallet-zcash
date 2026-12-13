@@ -57,10 +57,12 @@
 #define ZSIGN_E_BOARD_NETWORK (-40)
 
 /* Consensus branch IDs both backends accept (each checks its own copy:
- * zsign-rust ALLOWED_BRANCHES, zsign-c BRANCH_NU6_3/BRANCH_NU7; the host suite
+ * zsign-rust ALLOWED_BRANCHES, zsign-c known_branch; the host suite
  * checks this list against both). Reported by zGetFeatures. */
-#define ZCASH_SIGN_BRANCH_COUNT 2u
-static const uint32_t ZCASH_SIGN_BRANCHES[ZCASH_SIGN_BRANCH_COUNT] = { 0x37a5165bu, 0x77190ad9u };
+#define ZCASH_SIGN_BRANCH_COUNT 3u
+static const uint32_t ZCASH_SIGN_BRANCHES[ZCASH_SIGN_BRANCH_COUNT] = {
+    0x37a5165bu, 0x77190ad9u, 0x42e13092u,
+};
 
 typedef enum {
     ZSIGN_BACKEND_RUST = 0,

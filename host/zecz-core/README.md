@@ -15,9 +15,8 @@ and follows the same flow over gRPC-web.
 
 It is built on librustzcash, the official Zcash Rust libraries
 (`zcash_client_backend`, `zcash_client_sqlite`, `zcash_keys`, `pczt`,
-`orchard` and the rest), pinned exactly to the releases that set the NU7
-mainnet height, like the vector generators. The firmware's Rust signer stays
-on `pczt 0.10.0-pre.2`, which has the same wire format. Nothing in the crate
+`orchard` and the rest), pinned to one commit that knows NU8 on testnet, the
+same one as the vector generators and the firmware's Rust signer. Nothing in the crate
 prints; long operations report progress through callbacks.
 
 ## Accounts

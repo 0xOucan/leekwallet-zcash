@@ -6,7 +6,7 @@ use pczt::roles::verifier::{OrchardError, TransparentError, Verifier};
 use pczt::Pczt;
 use zcash_keys::keys::UnifiedFullViewingKey;
 use zcash_transparent::address::TransparentAddress;
-use zcash_transparent::keys::{AccountPubKey, NonHardenedChildIndex, TransparentKeyScope};
+use zcash_keys::keys::transparent::{AccountPubKey, NonHardenedChildIndex, TransparentKeyScope};
 
 use crate::account::{AccountMeta, Features, Network};
 use crate::error::{LeekError, Unsupported};
@@ -129,7 +129,7 @@ pub fn preflight(pczt: &Pczt, account: &AccountMeta, features: &Features) -> Res
         Some(u) => decode_ufvk(u, account.network)?,
         None => Keys { orchard: None, transparent: None },
     };
-    let mut v = Verifier::new(pczt.clone());
+    let mut v = Verifier::new(pczt.clone()).map_err(|_| LeekError::Parse)?;
     if n_t > 0 {
         v = v
             .with_transparent(|b| {
@@ -235,7 +235,7 @@ pub(crate) fn derive_t_pubkey(tpub: &AccountPubKey, scope: u32, index: u32) -> O
     tpub.derive_address_pubkey(scope, index).ok().map(|k| k.serialize())
 }
 
-pub(crate) fn p2pkh_hash(input: &zcash_transparent::pczt::Input) -> Option<[u8; 20]> {
+pub(crate) fn p2pkh_hash(input: &zcash_transparent::pczt::Input<zcash_protocol::value::Zatoshis>) -> Option<[u8; 20]> {
     match TransparentAddress::from_script_from_chain(input.script_pubkey()) {
         Some(TransparentAddress::PublicKeyHash(h)) => Some(h),
         _ => None,
@@ -249,7 +249,7 @@ pub(crate) fn pays_to(pubkey: &[u8; 33], hash: &[u8; 20]) -> bool {
 }
 
 fn check_transparent(
-    input: &zcash_transparent::pczt::Input,
+    input: &zcash_transparent::pczt::Input<zcash_protocol::value::Zatoshis>,
     account: &AccountMeta,
     tpub: Option<&AccountPubKey>,
 ) -> Result<(), LeekError> {

@@ -38,7 +38,7 @@ fn diversified_vectors() {
         if t {
             let req = UnifiedAddressRequest::custom(Require, Omit, Require).unwrap();
             let a = ufvk().address(DiversifierIndex::try_from(j).unwrap(), req).unwrap();
-            let enc = zcash_keys::encoding::AddressCodec::encode(a.transparent().unwrap(), &TEST_NETWORK);
+            let enc = zcash_keys::encoding::AddressCodec::encode(a.transparent().unwrap().legacy().unwrap(), &TEST_NETWORK);
             assert_eq!(enc, taddr, "t-address at index {j:#x}");
         }
     }

@@ -14,7 +14,7 @@ path = "src/lib.rs"
 # zsign-rust stays on pczt =0.10.0-pre.2: the two share one wire format, and
 # vectors/ proves it (docs/zcash/MAINNET.md).
 [dependencies]
-zcash_client_backend = { version = "=0.25.0", features = [
+zcash_client_backend = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b", features = [
     "orchard",
     "transparent-inputs",
     "pczt",
@@ -23,15 +23,15 @@ zcash_client_backend = { version = "=0.25.0", features = [
     "lightwalletd-tonic-transport",
     "lightwalletd-tonic-tls-webpki-roots",
 ] }
-zcash_client_sqlite = { version = "=0.23.0", features = ["orchard", "transparent-inputs", "serde"] }
-zcash_keys = { version = "=0.17.0", features = ["orchard", "transparent-inputs"] }
-zcash_protocol = { version = "=0.11.0" }
-zcash_address = { version = "=0.14.0" }
-zip321 = { version = "=0.10.0" }
-zcash_primitives = { version = "=0.31.0", features = ["transparent-inputs"] }
-zcash_transparent = { version = "=0.11.0", features = ["transparent-inputs"] }
-pczt = { version = "=0.10.0", features = ["orchard", "transparent", "signer", "prover", "tx-extractor"] }
-orchard = { version = "0.16", default-features = false, features = ["std", "circuit"] }
+zcash_client_sqlite = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b", features = ["orchard", "transparent-inputs", "serde"] }
+zcash_keys = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b", features = ["orchard", "transparent-inputs"] }
+zcash_protocol = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b" }
+zcash_address = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b" }
+zip321 = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b" }
+zcash_primitives = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b", features = ["transparent-inputs"] }
+zcash_transparent = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b", features = ["transparent-inputs"] }
+pczt = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b", features = ["orchard", "transparent", "signer", "prover", "tx-extractor"] }
+orchard = { version = "=0.17.0-pre.0", default-features = false, features = ["std", "circuit"] }
 zip32 = "0.3"
 # The same libsecp256k1 the pczt transparent signer uses: DER signatures of
 # transparent inputs (roadmap 10.1).

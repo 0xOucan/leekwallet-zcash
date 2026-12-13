@@ -114,13 +114,23 @@ fn a_coin_still_unspent_stays() {
     let mut w = wallet_with_coin(&d.0.join("w"), 1_000_000);
     let mut chain = FakeChain { address: t_address(), utxos: vec![(COIN_TXID, 0)], ..Default::default() };
     let s = run(&mut w, &mut chain);
-    assert_eq!(s, zecz::wallet::TxDataSummary::default());
+    // librustzcash asks once for the transaction that made the coin. This chain
+    // does not know it: that is recorded, and the mined coin still counts.
+    assert_eq!(s, zecz::wallet::TxDataSummary { statuses: 1, ..Default::default() });
     assert_eq!(w.balances().unwrap().account.unwrap().transparent.total, 1_000_000);
-    // UTXO queries only (the coin's t-address, and librustzcash's checks of
-    // the ZIP 320 ephemeral addresses): no transaction history searched.
+    // Otherwise UTXO queries only (the coin's t-address, and librustzcash's
+    // checks of the ZIP 320 ephemeral addresses): no transaction history searched.
     let calls = chain.calls.lock().unwrap().clone();
+    let coin = format!("tx {}", hex::encode(COIN_TXID));
     assert!(calls.contains(&format!("utxos {}", t_address())), "{calls:?}");
-    assert!(calls.iter().all(|c| c.starts_with("utxos ")), "{calls:?}");
+    assert_eq!(calls.iter().filter(|c| **c == coin).count(), 1, "{calls:?}");
+    assert!(calls.iter().all(|c| *c == coin || c.starts_with("utxos ")), "{calls:?}");
+
+    // Asked and answered: the next sync does not ask for it again.
+    chain.calls.lock().unwrap().clear();
+    assert_eq!(run(&mut w, &mut chain), zecz::wallet::TxDataSummary::default());
+    assert!(chain.calls.lock().unwrap().iter().all(|c| c.starts_with("utxos ")));
+    assert_eq!(w.balances().unwrap().account.unwrap().transparent.total, 1_000_000);
 }
 
 #[test]
