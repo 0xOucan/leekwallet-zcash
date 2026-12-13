@@ -65,8 +65,8 @@ suggests a paste problem.
 `libxdo-dev` and `libayatana-appindicator3-dev` are only needed for global
 shortcuts and a tray icon, neither of which this app uses.
 
-**Rust 1.89 or newer** is also required — Tauri's dependency tree and librustzcash's
-releases (MSRV 1.89) moved past what Ubuntu's packaged `rustc` provides. `rustup default stable` is enough; a
+**Rust 1.91 or newer** is also required — Tauri's dependency tree and librustzcash's
+crates (MSRV 1.91) moved past what Ubuntu's packaged `rustc` provides. `rustup default stable` is enough; a
 distro Rust will fail with `rustc 1.85.1 is not supported by the following
 packages`.
 

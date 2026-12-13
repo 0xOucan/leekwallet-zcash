@@ -1,5 +1,36 @@
 # Mainnet
 
+## NU8
+
+NU8 (ZIP 280, a draft; branch `0x42e13092` on both networks) is active on
+testnet since block 4,726,000. **It has no final mainnet height.** On
+2026-12-13 the open pull request zcash/zips#1569 proposes 3,685,000.
+
+| | Testnet | Mainnet |
+|---|---|---|
+| The board signs v6 under NU8 | yes, simulator only so far | yes, simulator only: the branch id is the same |
+| The board notices an app without NU8 ("Update your app") | yes, from expiry 4,726,120 | no: it needs the final height |
+| `zecz` and the companion app (desktop, Android) build for NU8 | yes | no: upstream has no height, so they build for NU7 |
+| v7 transactions, PCZT v3, post-quantum addresses | refused | refused |
+
+- **v5 and v6 stay valid under NU8** and librustzcash still builds v6, so the
+  board needs the branch id and not the new format.
+- **When the mainnet height is final:** move the pins to the crates that set
+  it, add it to `built_by_old_app` in both signers with its vectors, and
+  release the apps before the activation. `zecz-core/tests/nu8.rs` fails as
+  soon as upstream sets it.
+- **Opening a wallet with this version is one-way.** The new
+  `zcash_client_sqlite` adds migrations (75 before, 83 after), and an older app
+  cannot open the database afterwards. Copy the wallet folder first. The keys
+  are on the board, so a wallet can also be imported and synced again.
+- **The crates are pinned to a commit** of librustzcash's main branch
+  (`9a8c4bfc`), because no `pczt` release knows NU8. It is for testing: a
+  release waits for released crates.
+- **Not moved yet:** the Chrome engine and our Zodl and Zingo forks. On testnet
+  they still build for NU7, and nodes reject that.
+- **Fees** follow ZIP 2009 in those crates: from block 3,590,000 on mainnet and
+  4,465,026 on testnet, a fifth of the old fee per action.
+
 ## NU7
 
 NU7 (ZIP 259, branch `0x77190ad9`) activates on mainnet at block 3,543,405,
@@ -22,9 +53,10 @@ about 02:20 UTC on 2026-11-06.
   mainnet, SD and a shield on NU7. The crates did not change the PCZT wire
   format: regenerating `vectors/` with them leaves all 42 existing vectors and
   `keys.json` byte-identical (with `iw_send_nu7`'s old 40-block expiry pinned).
-- **Wallet databases do not change.** `zcash_client_sqlite 0.23.0` has the same
+- **Wallet databases do not change** (for NU7; NU8 above does change them).
+  `zcash_client_sqlite 0.23.0` has the same
   75 migrations as the rev v0.1.0 used, so a v0.1.0 database opens as it is
-  (`host/zecz-core/tests/old_db.rs`), and v0.1.0 can still open it afterwards.
+  and v0.1.0 can still open it afterwards.
   Going back is still no use after the activation: that app builds for NU6.3.
 - **Blocks are 25 s** instead of 75 s. The apps sync every 25 s in front. A new
   transaction expires 120 blocks after its target height, about 50 minutes,
