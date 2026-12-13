@@ -21,9 +21,14 @@ are released in
   `pczt` is released with it. Rust 1.91 or newer. **Opening a wallet with this
   version is one-way**: it adds database migrations, and older apps cannot open
   it afterwards. Copy the wallet folder first (docs/zcash/MAINNET.md). The
-  desktop and Android companion app and `zecz` use it. The Chrome engine and
-  our Zodl and Zingo forks have not moved: nodes reject what they send on
-  testnet since NU8.
+  desktop and Android companion app, `zecz` and the Chrome wallet use it. Our
+  Zodl and Zingo forks have not moved: nodes reject what they send on testnet
+  since NU8.
+- **Testnet sync past the NU8 activation.** From block 4,726,000 to 4,727,989
+  testnet.zec.rocks answers with the tree states of a fork its own blocks are
+  not on (seen 2026-12-13), and a sync stopped there with "block range be
+  sequential". `zecz`, the app and the Chrome wallet now scan over that window
+  in one range and go on, stuck wallets included.
 - **`zecz` over Bluetooth (new, not yet tested on the board).** Every
   command that talks to the board (`device-init`, `device-show-address`,
   `sign-device`, and the new `device-features`) takes `--ble` (or

@@ -9,10 +9,9 @@ description = "LeekWallet Zcash: host companion library (watch-only wallet, PCZT
 name = "zecz"
 path = "src/lib.rs"
 
-# The released librustzcash crates, pinned exactly, the versions Zodl's Android
-# SDK 6.0.0 uses. They set the NU7 mainnet activation height. The firmware's
-# zsign-rust stays on pczt =0.10.0-pre.2: the two share one wire format, and
-# vectors/ proves it (docs/zcash/MAINNET.md).
+# One commit of librustzcash's main branch, the one the firmware's zsign-rust,
+# the vector generators and the Chrome engine use: it knows NU8 on testnet and
+# no pczt release does yet (docs/zcash/MAINNET.md).
 [dependencies]
 zcash_client_backend = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b", features = [
     "orchard",
