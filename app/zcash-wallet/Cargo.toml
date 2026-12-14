@@ -29,8 +29,8 @@ tokio = { version = "1", features = ["rt"] }
 # Offline wallets for the tests (empty tree states, no lightwalletd) and a
 # real transaction to store in one, as host/zecz-core's tests build them
 # (the same pinned revision).
-pczt = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b", features = ["orchard", "transparent", "signer", "prover", "tx-extractor"] }
-zcash_client_backend = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b" }
-zcash_primitives = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b" }
-zcash_protocol = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b" }
+pczt = { git = "https://github.com/zcash/librustzcash", rev = "6185f96bba6efef015e5860b58f85f91f8ca443f", features = ["orchard", "transparent", "signer", "prover", "tx-extractor"] }
+zcash_client_backend = { git = "https://github.com/zcash/librustzcash", rev = "6185f96bba6efef015e5860b58f85f91f8ca443f" }
+zcash_primitives = { git = "https://github.com/zcash/librustzcash", rev = "6185f96bba6efef015e5860b58f85f91f8ca443f" }
+zcash_protocol = { git = "https://github.com/zcash/librustzcash", rev = "6185f96bba6efef015e5860b58f85f91f8ca443f" }
 rand = { version = "0.10", features = ["sys_rng"] }

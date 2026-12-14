@@ -41,10 +41,10 @@
 #define BRANCH_NU7   0x77190ad9u
 #define BRANCH_NU8   0x42e13092u
 /* The first NU7 and NU8 block on each network, and the expiry delta of an app
- * that does not know that height: see built_by_old_app in zsign-rust. NU8 has
- * no final mainnet height yet (ZIP 280), so there is none here. */
+ * that does not know that height: see built_by_old_app in zsign-rust. */
 #define NU7_HEIGHT_MAIN 3543405u
 #define NU7_HEIGHT_TEST 4465026u
+#define NU8_HEIGHT_MAIN 3685000u
 #define NU8_HEIGHT_TEST 4726000u
 #define NU6_3_EXPIRY_DELTA 40u
 #define NU7_EXPIRY_DELTA 120u
@@ -98,8 +98,9 @@ static int built_by_old_app(uint32_t branch, uint32_t expiry, uint8_t net)
     if (branch == BRANCH_NU6_3)
         return expiry >= (net == ZS_NET_MAIN ? NU7_HEIGHT_MAIN : NU7_HEIGHT_TEST) +
                              NU6_3_EXPIRY_DELTA;
-    if (branch == BRANCH_NU7 && net != ZS_NET_MAIN)
-        return expiry >= NU8_HEIGHT_TEST + NU7_EXPIRY_DELTA;
+    if (branch == BRANCH_NU7)
+        return expiry >= (net == ZS_NET_MAIN ? NU8_HEIGHT_MAIN : NU8_HEIGHT_TEST) +
+                             NU7_EXPIRY_DELTA;
     return 0;
 }
 

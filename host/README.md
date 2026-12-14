@@ -5,7 +5,7 @@ Website: [zcash.leekwallet.xyz](https://zcash.leekwallet.xyz) · Demo: [2-minute
 The Rust code that runs on the companion side: a phone or a computer. It
 syncs, builds PCZTs (ZIP 374), proves and broadcasts; the board only
 checks and signs. One Cargo workspace, with the librustzcash crates pinned
-to one commit of its main branch that knows NU8 on testnet (`9a8c4bfc`, MSRV
+to one commit of its main branch that knows NU8 on both networks (`6185f96b`, MSRV
 1.91), until `pczt` is released with it.
 
 All seven are ours (Apache-2.0). They are built on librustzcash, the

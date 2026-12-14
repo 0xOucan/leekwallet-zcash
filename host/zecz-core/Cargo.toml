@@ -13,7 +13,7 @@ path = "src/lib.rs"
 # the vector generators and the Chrome engine use: it knows NU8 on testnet and
 # no pczt release does yet (docs/zcash/MAINNET.md).
 [dependencies]
-zcash_client_backend = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b", features = [
+zcash_client_backend = { git = "https://github.com/zcash/librustzcash", rev = "6185f96bba6efef015e5860b58f85f91f8ca443f", features = [
     "orchard",
     "transparent-inputs",
     "pczt",
@@ -22,14 +22,14 @@ zcash_client_backend = { git = "https://github.com/zcash/librustzcash", rev = "9
     "lightwalletd-tonic-transport",
     "lightwalletd-tonic-tls-webpki-roots",
 ] }
-zcash_client_sqlite = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b", features = ["orchard", "transparent-inputs", "serde"] }
-zcash_keys = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b", features = ["orchard", "transparent-inputs"] }
-zcash_protocol = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b" }
-zcash_address = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b" }
-zip321 = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b" }
-zcash_primitives = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b", features = ["transparent-inputs"] }
-zcash_transparent = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b", features = ["transparent-inputs"] }
-pczt = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b", features = ["orchard", "transparent", "signer", "prover", "tx-extractor"] }
+zcash_client_sqlite = { git = "https://github.com/zcash/librustzcash", rev = "6185f96bba6efef015e5860b58f85f91f8ca443f", features = ["orchard", "transparent-inputs", "serde"] }
+zcash_keys = { git = "https://github.com/zcash/librustzcash", rev = "6185f96bba6efef015e5860b58f85f91f8ca443f", features = ["orchard", "transparent-inputs"] }
+zcash_protocol = { git = "https://github.com/zcash/librustzcash", rev = "6185f96bba6efef015e5860b58f85f91f8ca443f" }
+zcash_address = { git = "https://github.com/zcash/librustzcash", rev = "6185f96bba6efef015e5860b58f85f91f8ca443f" }
+zip321 = { git = "https://github.com/zcash/librustzcash", rev = "6185f96bba6efef015e5860b58f85f91f8ca443f" }
+zcash_primitives = { git = "https://github.com/zcash/librustzcash", rev = "6185f96bba6efef015e5860b58f85f91f8ca443f", features = ["transparent-inputs"] }
+zcash_transparent = { git = "https://github.com/zcash/librustzcash", rev = "6185f96bba6efef015e5860b58f85f91f8ca443f", features = ["transparent-inputs"] }
+pczt = { git = "https://github.com/zcash/librustzcash", rev = "6185f96bba6efef015e5860b58f85f91f8ca443f", features = ["orchard", "transparent", "signer", "prover", "tx-extractor"] }
 orchard = { version = "=0.17.0-pre.0", default-features = false, features = ["std", "circuit"] }
 zip32 = "0.3"
 # The same libsecp256k1 the pczt transparent signer uses: DER signatures of

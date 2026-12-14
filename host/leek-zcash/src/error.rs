@@ -148,7 +148,7 @@ pub enum LeekError {
     /// transaction again and sign it again.
     Expired,
     /// The board refused the PCZT (0x0519): branch NU6.3 with an expiry that
-    /// only an app without NU7's mainnet height builds. Update the app, then
+    /// only an app without the next upgrade's height builds. Update the app, then
     /// build the transaction again.
     AppOutdated,
 
@@ -409,7 +409,7 @@ pub(crate) fn from_code(code: u64, ctx: Ctx) -> LeekError {
             21..=23 => DeviceInternal,
             // ZS_E_DUPLICATE_RK: two actions, both pools together, share an rk.
             24 => DuplicateRk,
-            // ZS_E_APP_OUTDATED: NU6.3, with an expiry past NU7 + 40.
+            // ZS_E_APP_OUTDATED: NU6.3 with an expiry past NU7 + 40, or NU7 past NU8 + 120.
             25 => AppOutdated,
             // ZSIGN_E_* (zcash-sign.h)
             30 => Protocol,

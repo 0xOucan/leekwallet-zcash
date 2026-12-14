@@ -63,10 +63,10 @@ const BRANCH_NU7: u32 = 0x7719_0ad9;
 /// One branch id for both networks (ZIP 280). v6 stays valid under NU8; its
 /// own v7 format is refused like any other version.
 const BRANCH_NU8: u32 = 0x42e1_3092;
-/// The first NU7 and NU8 block on each network. NU8 has no final mainnet
-/// height yet (ZIP 280), so there is none here: add it when there is.
+/// The first NU7 (ZIP 259) and NU8 (ZIP 280) block on each network.
 const NU7_HEIGHT_MAIN: u32 = 3_543_405;
 const NU7_HEIGHT_TEST: u32 = 4_465_026;
+const NU8_HEIGHT_MAIN: u32 = 3_685_000;
 const NU8_HEIGHT_TEST: u32 = 4_726_000;
 /// The expiry deltas of an app that does not know the next upgrade's height.
 const NU6_3_EXPIRY_DELTA: u32 = 40;
@@ -81,9 +81,10 @@ const NU7_EXPIRY_DELTA: u32 = 120;
 fn built_by_old_app(branch: u32, expiry: u32, net: NetworkType) -> bool {
     let main = matches!(net, NetworkType::Main);
     let nu7 = if main { NU7_HEIGHT_MAIN } else { NU7_HEIGHT_TEST };
+    let nu8 = if main { NU8_HEIGHT_MAIN } else { NU8_HEIGHT_TEST };
     match branch {
         BRANCH_NU6_3 => expiry >= nu7 + NU6_3_EXPIRY_DELTA,
-        BRANCH_NU7 if !main => expiry >= NU8_HEIGHT_TEST + NU7_EXPIRY_DELTA,
+        BRANCH_NU7 => expiry >= nu8 + NU7_EXPIRY_DELTA,
         _ => false,
     }
 }

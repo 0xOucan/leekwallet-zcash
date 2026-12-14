@@ -9,8 +9,8 @@ description = "Native code for the LeekWallet Zcash Android app (JNI): the devic
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-pczt = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b", features = ["orchard", "signer"] }
-zcash_protocol = { git = "https://github.com/zcash/librustzcash", rev = "9a8c4bfc0057762ccaa63d22a741e1e21a89792b" }
+pczt = { git = "https://github.com/zcash/librustzcash", rev = "6185f96bba6efef015e5860b58f85f91f8ca443f", features = ["orchard", "signer"] }
+zcash_protocol = { git = "https://github.com/zcash/librustzcash", rev = "6185f96bba6efef015e5860b58f85f91f8ca443f" }
 orchard = { version = "=0.17.0-pre.0", default-features = false, features = ["std"] }
 sha2 = "0.10"
 # DER signatures of transparent inputs (roadmap 10.1); already in the tree

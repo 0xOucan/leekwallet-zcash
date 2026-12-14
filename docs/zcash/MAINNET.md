@@ -3,31 +3,46 @@
 ## NU8
 
 NU8 (ZIP 280, a draft; branch `0x42e13092` on both networks) is active on
-testnet since block 4,726,000. **It has no final mainnet height.** On
-2026-12-13 the open pull request zcash/zips#1569 proposes 3,685,000.
+testnet since block 4,726,000. **On mainnet it activates at block 3,685,000**,
+about 03:30 UTC on 2026-12-17 (set in ZIP 280 on 2026-12-13; estimated on
+2026-12-14 at 25 s a block).
 
 | | Testnet | Mainnet |
 |---|---|---|
-| The board signs v6 under NU8 | yes, simulator only so far | yes, simulator only: the branch id is the same |
-| The board notices an app without NU8 ("Update your app") | yes, from expiry 4,726,120 | no: it needs the final height |
-| `zecz`, the companion app (desktop, Android) and the Chrome wallet build for NU8 | yes | no: upstream has no height, so they build for NU7 |
+| The board signs v6 under NU8 | yes, tested on a board | yes, simulator only: the branch id is the same |
+| The board notices an app without NU8 ("Update your app") | yes, from expiry 4,726,120 | yes, from expiry 3,685,120 |
+| `zecz`, the companion app (desktop, Android) and the Chrome wallet build for NU8 | yes | yes |
 | v7 transactions, PCZT v3, post-quantum addresses | refused | refused |
 
+- **Tested on a board on testnet** (2026-12-14): a send from our Zingo fork to a
+  transparent address, signed on the 3.5" touch board, txid
+  `91e44bf050e47057c9d4cb70df39ae644acdd05b201c9f0dda4f802a0bb0a604`, mined in block
+  4,745,611. Not yet: mainnet, the other boards, and NU8 sends from `zecz`, the
+  companion app and the Chrome wallet.
 - **v5 and v6 stay valid under NU8** and librustzcash still builds v6, so the
   board needs the branch id and not the new format.
-- **When the mainnet height is final:** move the pins to the crates that set
-  it, add it to `built_by_old_app` in both signers with its vectors, and
-  release the apps before the activation. `zecz-core/tests/nu8.rs` fails as
-  soon as upstream sets it.
+- **Apps must be updated before it.** An app without the mainnet height builds
+  for NU7 past block 3,685,000: nodes reject that. Nothing is lost: the coins
+  it meant to spend are free again after its expiry height.
+- **Boards can wait.** Firmware from 2026-12-13 on signs NU8 on mainnet. Newer
+  firmware also says "Update your app" there when an app missed the upgrade.
+  Firmware without NU8 refuses its branch id: update that one.
+- **A send signed just before the activation** and not mined by then can never
+  be mined. The app refuses to broadcast it and says so, and the coins come
+  back after its expiry height, at most 120 blocks (about 50 minutes) later.
+- **If the height moves again:** it is in the librustzcash pin, in
+  `built_by_old_app` in both signers, and in `vectors/gen`.
+  `zecz-core/tests/nu8.rs` fails when upstream and the signers disagree.
 - **Opening a wallet with this version is one-way.** The new
   `zcash_client_sqlite` adds migrations (75 before, 83 after), and an older app
   cannot open the database afterwards. Copy the wallet folder first. The keys
   are on the board, so a wallet can also be imported and synced again.
 - **The crates are pinned to a commit** of librustzcash's main branch
-  (`9a8c4bfc`), because no `pczt` release knows NU8. It is for testing: a
-  release waits for released crates.
-- **Not moved yet:** our Zodl and Zingo forks. On testnet
-  they still build for NU7, and nodes reject that.
+  (`6185f96b`), because no `pczt` release knows NU8 yet. Its only change in
+  behaviour from the previous pin is the mainnet height.
+- **Forks:** our Zingo fork has NU8 on both networks on its
+  `leekwallet-nu8-mainnet` branches. Our Zodl fork has not moved: it still
+  builds for NU7, and nodes reject that under NU8.
 - **Fees** follow ZIP 2009 in those crates: from block 3,590,000 on mainnet and
   4,465,026 on testnet, a fifth of the old fee per action.
 
