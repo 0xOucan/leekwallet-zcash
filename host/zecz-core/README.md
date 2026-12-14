@@ -15,7 +15,7 @@ and follows the same flow over gRPC-web.
 
 It is built on librustzcash, the official Zcash Rust libraries
 (`zcash_client_backend`, `zcash_client_sqlite`, `zcash_keys`, `pczt`,
-`orchard` and the rest), pinned to one commit that knows NU8 on testnet, the
+`orchard` and the rest), pinned to one commit that knows NU8 on both networks, the
 same one as the vector generators and the firmware's Rust signer. Nothing in the crate
 prints; long operations report progress through callbacks.
 
