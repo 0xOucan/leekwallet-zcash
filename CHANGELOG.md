@@ -15,7 +15,9 @@ are released in
   transaction that only an app without NU8 builds is refused with "Update your
   app", on both networks. **Update the apps before the activation**: an app
   without the mainnet height still builds for NU7, and nodes reject that.
-  Simulator and host tests only: no board has signed on NU8 yet.
+  A board has signed on NU8 on testnet, not yet on mainnet: a send from our
+  Zingo fork with the 3.5" touch board on 2026-12-14, txid
+  `91e44bf050e47057c9d4cb70df39ae644acdd05b201c9f0dda4f802a0bb0a604`.
 - **Stricter PCZT parsing.** Both signers refuse two transparent inputs that
   spend the same coin (ZIP 374, "Repeated outpoints"), undefined
   `tx_modifiable` bits, and a transaction version its encoding does not carry.
@@ -25,8 +27,8 @@ are released in
   version is one-way**: it adds database migrations, and older apps cannot open
   it afterwards. Copy the wallet folder first (docs/zcash/MAINNET.md). The
   desktop and Android companion app, `zecz` and the Chrome wallet use it. Our
-  Zodl and Zingo forks have not moved: nodes reject what they send on testnet
-  since NU8.
+  Zingo fork has NU8 on its `leekwallet-nu8-mainnet` branches; our Zodl fork has
+  not moved, so nodes reject what it sends under NU8.
 - **Testnet sync past the NU8 activation.** From block 4,726,000 to 4,727,989
   testnet.zec.rocks answers with the tree states of a fork its own blocks are
   not on (seen 2026-12-13), and a sync stopped there with "block range be

@@ -9,11 +9,16 @@ about 03:30 UTC on 2026-12-17 (set in ZIP 280 on 2026-12-13; estimated on
 
 | | Testnet | Mainnet |
 |---|---|---|
-| The board signs v6 under NU8 | yes, simulator only so far | yes, simulator only: the branch id is the same |
+| The board signs v6 under NU8 | yes, tested on a board | yes, simulator only: the branch id is the same |
 | The board notices an app without NU8 ("Update your app") | yes, from expiry 4,726,120 | yes, from expiry 3,685,120 |
 | `zecz`, the companion app (desktop, Android) and the Chrome wallet build for NU8 | yes | yes |
 | v7 transactions, PCZT v3, post-quantum addresses | refused | refused |
 
+- **Tested on a board on testnet** (2026-12-14): a send from our Zingo fork to a
+  transparent address, signed on the 3.5" touch board, txid
+  `91e44bf050e47057c9d4cb70df39ae644acdd05b201c9f0dda4f802a0bb0a604`, mined in block
+  4,745,611. Not yet: mainnet, the other boards, and NU8 sends from `zecz`, the
+  companion app and the Chrome wallet.
 - **v5 and v6 stay valid under NU8** and librustzcash still builds v6, so the
   board needs the branch id and not the new format.
 - **Apps must be updated before it.** An app without the mainnet height builds
@@ -35,8 +40,9 @@ about 03:30 UTC on 2026-12-17 (set in ZIP 280 on 2026-12-13; estimated on
 - **The crates are pinned to a commit** of librustzcash's main branch
   (`6185f96b`), because no `pczt` release knows NU8 yet. Its only change in
   behaviour from the previous pin is the mainnet height.
-- **Not moved yet:** our Zodl and Zingo forks. On testnet
-  they still build for NU7, and nodes reject that.
+- **Forks:** our Zingo fork has NU8 on both networks on its
+  `leekwallet-nu8-mainnet` branches. Our Zodl fork has not moved: it still
+  builds for NU7, and nodes reject that under NU8.
 - **Fees** follow ZIP 2009 in those crates: from block 3,590,000 on mainnet and
   4,465,026 on testnet, a fifth of the old fee per action.
 
