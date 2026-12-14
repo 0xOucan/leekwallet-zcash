@@ -43,12 +43,11 @@ const H_TEST_NU7: u32 = 4_465_026;
 const H_MAIN_NU6_3: u32 = 3_520_000;
 const H_MAIN_LAST_NU6_3: u32 = 3_543_404;
 const H_MAIN_NU7: u32 = 3_543_405;
-/// NU8 on testnet (ZIP 280). Its mainnet height is not final: this is the one
-/// proposed in zcash/zips#1569, used only to build mainnet NU8 vectors. The
-/// device does not know it, and no check depends on it.
+/// NU8 (ZIP 280).
 const H_TEST_LAST_NU7: u32 = 4_725_999;
 const H_TEST_NU8: u32 = 4_726_000;
-const H_MAIN_NU8_PROPOSED: u32 = 3_685_000;
+const H_MAIN_LAST_NU7: u32 = 3_684_999;
+const H_MAIN_NU8: u32 = 3_685_000;
 /// The expiry delta upstream gives a NU7 or NU8 transaction.
 const NU7_EXPIRY_DELTA: u32 = 120;
 /// The expiry delta `iw_send_nu7` was generated with, before upstream made the
@@ -71,7 +70,7 @@ impl Parameters for Params {
 
     fn activation_height(&self, nu: NetworkUpgrade) -> Option<BlockHeight> {
         match (self.0, nu) {
-            (Network::MainNetwork, NetworkUpgrade::Nu8) => Some(BlockHeight::from_u32(H_MAIN_NU8_PROPOSED)),
+            (Network::MainNetwork, NetworkUpgrade::Nu8) => Some(BlockHeight::from_u32(H_MAIN_NU8)),
             _ => self.0.activation_height(nu),
         }
     }
@@ -1148,12 +1147,23 @@ fn main() {
     vs.push(refuse("r_old_app_after_nu8", "Testnet: branch NU7 with expiry NU8 + 120: an app without NU8, past it", &o7.pczt.clone().serialize().unwrap(), SENDER, "app_outdated"));
     vs.push(refuse("r_old_app_after_nu8_compact", "Vector r_old_app_after_nu8 in the compact signer view (v2)", &compact_view(&o7).pczt.serialize().unwrap(), SENDER, "app_outdated"));
 
-    // Mainnet under the same branch id. ZIP 280 gives one id for both
-    // networks, but no final mainnet height yet: the one here is the proposal.
-    let m8 = build_send(75, H_MAIN_NU8_PROPOSED, &m_sender, 1_000_000, Dest::Shielded(m_rcpt_ua.clone(), m_rcpt_addr), 100_000, "LeekWallet Zcash NU8", 10_000);
-    assert_eq!(branch_expiry(&m8).0, 0x42e1_3092);
-    push_ok_on(MAIN, "main_iw_send_nu8", "Mainnet: Ironwood send under NU8 (v6, branch 0x42e13092; the height is a proposal)", &m8, &mut vs);
+    // Mainnet, under the same branch id: ZIP 280 gives one for both networks.
+    let m8 = build_send(75, H_MAIN_NU8, &m_sender, 1_000_000, Dest::Shielded(m_rcpt_ua.clone(), m_rcpt_addr), 100_000, "LeekWallet Zcash NU8", 10_000);
+    assert_eq!(branch_expiry(&m8), (0x42e1_3092, H_MAIN_NU8 + NU7_EXPIRY_DELTA));
+    push_ok_on(MAIN, "main_iw_send_nu8", "Mainnet: Ironwood send at the NU8 activation height (v6, branch 0x42e13092, expiry target + 120)", &m8, &mut vs);
     push_ok_on(MAIN, "main_iw_send_nu8_compact", "Vector main_iw_send_nu8 in the compact signer view (v2)", &compact_view(&m8), &mut vs);
+
+    let ms8 = build_t_send(76, H_MAIN_NU8, &m_sender, &m_coins, None, None, None, 20_000, TDeriv::Ours, None);
+    assert_eq!(branch_expiry(&ms8), (0x42e1_3092, H_MAIN_NU8 + NU7_EXPIRY_DELTA));
+    push_ok_on(MAIN, "main_t_shield_nu8", "Mainnet: two transparent coins shielded at the NU8 activation height (v6, branch 0x42e13092)", &ms8, &mut vs);
+    push_ok_on(MAIN, "main_t_shield_nu8_compact", "Vector main_t_shield_nu8 in the compact signer view (v2)", &compact_view(&ms8), &mut vs);
+    let ml7 = build_send(77, H_MAIN_LAST_NU7, &m_sender, 1_000_000, Dest::Shielded(m_rcpt_ua.clone(), m_rcpt_addr), 100_000, "LeekWallet Zcash NU7", 10_000);
+    assert_eq!(branch_expiry(&ml7), (0x7719_0ad9, H_MAIN_NU8 + NU7_EXPIRY_DELTA - 1));
+    push_ok_on(MAIN, "main_iw_send_last_nu7", "Mainnet: Ironwood send one block below NU8 (v6, branch 0x77190ad9, expiry target + 120)", &ml7, &mut vs);
+    let mo7 = build_send_expiring(78, H_MAIN_LAST_NU7, H_MAIN_NU8 + NU7_EXPIRY_DELTA, &m_sender, 1_000_000, Dest::Shielded(m_rcpt_ua.clone(), m_rcpt_addr), 100_000, "LeekWallet Zcash old app", 10_000);
+    assert_eq!(branch_expiry(&mo7), (0x7719_0ad9, H_MAIN_NU8 + NU7_EXPIRY_DELTA));
+    vs.push(refuse_on(MAIN, "r_main_old_app_after_nu8", "Mainnet: branch NU7 with expiry NU8 + 120: an app without NU8, past it", &mo7.pczt.clone().serialize().unwrap(), SENDER, "app_outdated"));
+    vs.push(refuse_on(MAIN, "r_main_old_app_after_nu8_compact", "Vector r_main_old_app_after_nu8 in the compact signer view (v2)", &compact_view(&mo7).pczt.serialize().unwrap(), SENDER, "app_outdated"));
 
     // NU8's own transaction format, v7, is not signed: the version alone
     // (the first body byte) is enough to refuse it.

@@ -273,6 +273,29 @@ static const zv_pczt_vector ZV_PCZT[] = {
       { 2, 0, 100000, "u1yr0x0lh5svjdqqq20rfgwzkyzy3wv94740zjgr07yjkngmpquc4gjzlsp32kscwtw6z43rtx9xzvf96l597m7ctv3v93m87tkqwzs2m9", "LeekWallet Zcash NU8" },
       { 2, 1, 890000, "", "" }, },
     0, { } },
+  { "main_t_shield_nu8", "../../vectors/pczt/main_t_shield_nu8.pczt", "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art", "", 0, 0, 0,
+    "4c4df1ef03c0699ad39e760872ed118e9e8c558988ab84d932869391cb07a14a", 0x42e13092, 20000, 1, {
+      { 2, 1, 480000, "", "" }, },
+    2, {
+      { 300000, 0, 0, "t1dUDJ62ANtmebE8drFg7g2MWYwXHQ6Xu3F", "b6edc34a5ffe810ebf5210bbd11bda0e76acebaa09fc34ea2d9386548df8f3ac" },
+      { 200000, 1, 1, "t1VZkHQ44vp9utYhVg2eokmxuzojjX6qL9v", "92121a3c6d4884a8dfd1cabe0eb97d85b615eebc7b74c2d8ec0b9d0fc31a13a0" }, } },
+  { "main_t_shield_nu8_compact", "../../vectors/pczt/main_t_shield_nu8_compact.pczt", "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art", "", 0, 0, 0,
+    "4c4df1ef03c0699ad39e760872ed118e9e8c558988ab84d932869391cb07a14a", 0x42e13092, 20000, 1, {
+      { 2, 1, 480000, "", "" }, },
+    2, {
+      { 300000, 0, 0, "t1dUDJ62ANtmebE8drFg7g2MWYwXHQ6Xu3F", "b6edc34a5ffe810ebf5210bbd11bda0e76acebaa09fc34ea2d9386548df8f3ac" },
+      { 200000, 1, 1, "t1VZkHQ44vp9utYhVg2eokmxuzojjX6qL9v", "92121a3c6d4884a8dfd1cabe0eb97d85b615eebc7b74c2d8ec0b9d0fc31a13a0" }, } },
+  { "main_iw_send_last_nu7", "../../vectors/pczt/main_iw_send_last_nu7.pczt", "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art", "", 0, 0, 0,
+    "4826f8528efb777f530d8177e1c2afadfd8bc821011d1b19028e2deb76bf5fc9", 0x77190ad9, 10000, 2, {
+      { 2, 0, 100000, "u1yr0x0lh5svjdqqq20rfgwzkyzy3wv94740zjgr07yjkngmpquc4gjzlsp32kscwtw6z43rtx9xzvf96l597m7ctv3v93m87tkqwzs2m9", "LeekWallet Zcash NU7" },
+      { 2, 1, 890000, "", "" }, },
+    0, { } },
+  { "r_main_old_app_after_nu8", "../../vectors/pczt/r_main_old_app_after_nu8.pczt", "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art", "", 0, 0, -25,
+    0, 0x00000000, 0, 0, { },
+    0, { } },
+  { "r_main_old_app_after_nu8_compact", "../../vectors/pczt/r_main_old_app_after_nu8_compact.pczt", "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art", "", 0, 0, -25,
+    0, 0x00000000, 0, 0, { },
+    0, { } },
   { "r_tx_v7", "../../vectors/pczt/r_tx_v7.pczt", "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art", "", 0, 1, -10,
     0, 0x00000000, 0, 0, { },
     0, { } },
