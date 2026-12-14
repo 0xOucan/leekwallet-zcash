@@ -72,7 +72,7 @@ and a transaction page `X:REJECT TURN OK:NEXT`. The four-button boards
 wording is picked at build time from the board, in `src/hints.h`.
 
 On power-on the board loops a logo animation, then `@gmLeekWallet`,
-`v0.1.0 Sacbeh` and "the white road" with a blinking `Push the knob`, until the
+`v0.2.0 Kisin` and "the stinky one" with a blinking `Push the knob`, until the
 knob is pressed (on the four-button boards, any key); turning it or Cancel
 only jumps to the prompt. Left alone for 10 minutes the screen goes black
 against OLED burn-in, and the next input only wakes it. The PIN unlock

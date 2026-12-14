@@ -273,7 +273,7 @@ int main(int argc, char **argv)
 
     /* The version line is the release's, from version.h. */
     CHECK(strcmp(SPLASH_LINE_2, "v" LEEK_FW_VERSION " " LEEK_FW_CODENAME) == 0, "version line");
-    CHECK(strcmp(LEEK_FW_CODENAME, "Sacbeh") == 0, "codename");
+    CHECK(strcmp(LEEK_FW_CODENAME, "Kisin") == 0, "codename");
 
     /* The logo moves: no two consecutive frames are the same picture, and the
      * first (lid on) differs from the last (lid up, key out). */

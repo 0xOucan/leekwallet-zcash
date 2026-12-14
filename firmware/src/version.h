@@ -18,9 +18,9 @@
 #ifndef LEEK_VERSION_H
 #define LEEK_VERSION_H
 
-#define LEEK_FW_VERSION  "0.1.0"
-/* Sacbeh: the Maya sak bej, "white road" (CHANGELOG.md). */
-#define LEEK_FW_CODENAME "Sacbeh"
+#define LEEK_FW_VERSION  "0.2.0"
+/* Kisin: the Maya death god, "the stinky one" (CHANGELOG.md). */
+#define LEEK_FW_CODENAME "Kisin"
 
 /* What zGetFeatures reports as fwCompat, and what a host must send as
  * hostCompat for the board not to say "Update your app". Raise them only when
