@@ -12,10 +12,13 @@ on:
     paths:
       - "chrome/engine/**"
       - "chrome/extension/**"
+      - "chrome/ur/**"
       - "host/zecz-core/src/authorize.rs"
+      - "host/zecz-core/src/fork_window.rs"
       - "host/zecz-core/src/keys.rs"
       - "host/zecz-core/src/soft_signer.rs"
       - "host/leek-device/src/zsig.rs"
+      - "host/leek-ur/**"
       - "app/src/tokens.css"
       - "firmware/src/**"
       - "firmware/sim/**"
@@ -25,10 +28,13 @@ on:
     paths:
       - "chrome/engine/**"
       - "chrome/extension/**"
+      - "chrome/ur/**"
       - "host/zecz-core/src/authorize.rs"
+      - "host/zecz-core/src/fork_window.rs"
       - "host/zecz-core/src/keys.rs"
       - "host/zecz-core/src/soft_signer.rs"
       - "host/leek-device/src/zsig.rs"
+      - "host/leek-ur/**"
       - "app/src/tokens.css"
       - "firmware/src/**"
       - "firmware/sim/**"
@@ -87,7 +93,9 @@ jobs:
           components: rust-src
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: chrome/engine
+          workspaces: |
+            chrome/engine
+            chrome/ur
       - name: wasm-bindgen-cli (matches Cargo.lock)
         run: cargo install wasm-bindgen-cli --version 0.2.129 --locked
       - name: Build the engine
@@ -96,6 +104,9 @@ jobs:
           AR_wasm32_unknown_unknown: llvm-ar
           JOBS: "4"
         run: chrome/engine/build.sh
+      # The QR pages' module (host/leek-ur); build.mjs stops without it.
+      - name: Build the UR module
+        run: chrome/ur/build.sh
       - uses: actions/setup-node@v4
         with:
           node-version: 22
