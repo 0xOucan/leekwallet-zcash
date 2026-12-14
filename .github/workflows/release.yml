@@ -260,6 +260,9 @@ jobs:
           AR_wasm32_unknown_unknown: llvm-ar
           JOBS: "4"
         run: chrome/engine/build.sh
+      # The QR pages' module (host/leek-ur); build.mjs stops without it.
+      - name: Build the UR module
+        run: chrome/ur/build.sh
       - uses: actions/setup-node@v4
         with:
           node-version: 22
