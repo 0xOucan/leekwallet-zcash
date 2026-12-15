@@ -13,6 +13,9 @@
  *     order, uppercased, and joining late, inside the buffers airgap.c gives
  *     it (16 KB of fragments, 8 mixed parts of up to 512 B).
  *
+ * One fixture is Keystone's ur:zcash-pczt: the same signer view in the CBOR
+ * map {1: bytes} instead of a byte string (airgap.c reads both).
+ *
  * The host's tests (host/leek-ur/tests/fixtures.rs) check the same files the
  * other way round. No board needed in either direction.
  *
@@ -46,6 +49,7 @@ static const struct {
     { "main_iw_send_nu7_compact.120.leek-pczt", "pczt/main_iw_send_nu7_compact.pczt", "leek-pczt", 120 },
     { "iw_send_shielded.512.leek-zsig", "zsig/iw_send_shielded.zsig", "leek-zsig", 512 },
     { "iw_send_shielded.30.leek-zsig", "zsig/iw_send_shielded.zsig", "leek-zsig", 30 },
+    { "main_iw_send_nu7_compact.120.zcash-pczt", "pczt/main_iw_send_nu7_compact.pczt", "zcash-pczt", 120 },
 };
 
 #define MAX_LINES 256
@@ -84,9 +88,15 @@ static bool read_parts(const char *path)
     return n_lines > 0;
 }
 
-/* CBOR byte string around the payload, as airgap.c expects. */
-static size_t wrap(const uint8_t *p, size_t n, uint8_t *out)
+/* The message around the payload, as airgap.c expects: a CBOR byte string,
+   or for ur:zcash-pczt the map {1: that byte string}. */
+static size_t wrap(const char *type, const uint8_t *p, size_t n, uint8_t *out)
 {
+    if (strcmp(type, "zcash-pczt") == 0) {
+        out[0] = 0xA1;   /* map, one entry */
+        out[1] = 0x01;   /* key 1 */
+        return 2 + wrap("leek-pczt", p, n, out + 2);
+    }
     size_t h;
     if (n < 24) { out[0] = (uint8_t)(0x40 | n); h = 1; }
     else if (n < 256) { out[0] = 0x58; out[1] = (uint8_t)n; h = 2; }
@@ -131,7 +141,7 @@ static void test_fixture(size_t k)
     snprintf(path, sizeof path, "../../vectors/%s", FIXTURES[k].source);
     const size_t plen = read_file(path, payload, sizeof payload);
     CHECK(plen > 0, "cannot read %s", path);
-    const size_t mlen = wrap(payload, plen, message);
+    const size_t mlen = wrap(FIXTURES[k].type, payload, plen, message);
 
     /* Our encoder prints the host's lines. */
     CHECK(ur_encoder_init(&enc, FIXTURES[k].type, message, mlen, FIXTURES[k].max_fragment), "init refused");

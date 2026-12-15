@@ -8,6 +8,13 @@ are released in
 
 ## Unreleased
 
+- **The board reads Keystone's `ur:zcash-pczt`** as well as `ur:leek-pczt`:
+  the same signer view in the CBOR map `{1: bytes}`. It answers with
+  `ur:leek-zsig`, the signatures only, as before. Any other map shape is
+  refused. `leek-ur` encodes and decodes the type, checked byte for byte
+  against Keystone's own test vector, and `zecz qr-show --qr-type
+  zcash-pczt` shows it. See FORMATS.md, "Keystone's `ur:zcash-pczt`".
+
 ## v0.2.0 "Kisin"
 
 *Kisin* (also written *Cizin*): the Maya god of death and earthquakes, a

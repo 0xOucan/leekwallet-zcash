@@ -319,7 +319,7 @@ pub fn feed(d: &mut Decoder, text: &str) -> Result<Option<Vec<u8>>> {
     let text = text.trim();
     match leek_ur::part_type(text) {
         Some(t) if t == UR_ZSIG => {}
-        Some(t) if t == leek_ur::UR_PCZT => return Ok(None), // our own code, reflected
+        Some(t) if t == leek_ur::UR_PCZT || t == leek_ur::UR_ZCASH_PCZT => return Ok(None), // our own code, reflected
         Some(t) => bail!("this is a ur:{t}, not the board's ur:leek-zsig"),
         None => return Ok(None),
     }
@@ -543,6 +543,10 @@ mod tests {
         let pczt = Encoder::leek_pczt(&[1; 40], 512).unwrap().frame(0);
         assert!(zsig_from_parts([pczt.as_str()]).is_err());
         assert!(zsig_from_parts(["UR:CRYPTO-PSBT/AEAEAEAE"]).unwrap_err().to_string().contains("not the board's"));
+        // Our own loop seen back, in either PCZT type, is not an error.
+        for own in [Encoder::leek_pczt(&[1; 40], 512).unwrap(), Encoder::zcash_pczt(&[1; 40], 512).unwrap()] {
+            assert_eq!(feed(&mut Decoder::new(), &own.frame(0)).unwrap(), None, "{}", own.ur_type());
+        }
     }
 
     #[cfg(all(feature = "qr-camera", target_os = "linux"))]

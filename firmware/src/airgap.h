@@ -18,7 +18,7 @@ typedef enum {
     AIRGAP_SCAN_REDUNDANT,     /* a repeat; keep scanning */
     AIRGAP_SCAN_UNREADABLE,    /* not a UR part this assembly can use */
     AIRGAP_SCAN_WRONG_TYPE,    /* a complete UR of a type this device refuses */
-    AIRGAP_SCAN_PCZT,          /* a complete ur:leek-pczt: call airgap_load_pczt */
+    AIRGAP_SCAN_PCZT,          /* a complete ur:leek-pczt or ur:zcash-pczt: call airgap_load_pczt */
 } AirgapScan;
 
 /*
@@ -26,8 +26,13 @@ typedef enum {
  * PCZT as ur:leek-pczt (a CBOR byte string, multi-part), the device checks it
  * exactly as a USB upload, the user reviews the same pages, and the device
  * shows its signatures as ur:leek-zsig (a CBOR byte string holding a .zsig).
+ *
+ * It also reads Keystone's ur:zcash-pczt (FORMATS.md): the same signer view
+ * in the CBOR map {1: bytes}. The answer is still ur:leek-zsig, signatures
+ * only; the board never returns a whole signed PCZT.
  */
 #define AIRGAP_UR_PCZT "leek-pczt"
+#define AIRGAP_UR_ZCASH_PCZT "zcash-pczt"
 #define AIRGAP_UR_ZSIG "leek-zsig"
 
 #include "zsign_rust.h"
