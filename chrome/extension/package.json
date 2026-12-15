@@ -1,6 +1,6 @@
 {
   "name": "leekwallet-zcash-extension",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "LeekWallet Zcash as a Chrome MV3 extension: the chrome/engine WASM wallet in an offscreen document's worker, signing on the LeekWallet board over USB, Bluetooth or QR",

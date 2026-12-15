@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "LeekWallet Zcash",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A Zcash wallet in the browser: Orchard and Ironwood, synced and proven locally. Signed on the LeekWallet board over USB, Bluetooth or QR.",
   "minimum_chrome_version": "133",
   "action": {

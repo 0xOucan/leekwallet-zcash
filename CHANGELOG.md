@@ -8,6 +8,28 @@ are released in
 
 ## Unreleased
 
+## v0.2.0 "Kisin"
+
+*Kisin* (also written *Cizin*): the Maya god of death and earthquakes, a
+skeleton with a collar of eyes. The name is usually explained from *kis*,
+"flatulence" or "stench", so he is known as "the stinking one"
+([Taube 1992, cited here](https://en.wikipedia.org/wiki/Cizin)). The Lacandon
+Maya tell that he causes earthquakes by kicking the pillars of the earth
+([Boremanse 1986, cited here](https://en.wikipedia.org/wiki/Maya_death_gods)).
+The board's boot screen says "the stinky one", which fits the small screens.
+
+**Update before block 3,685,000, about 2026-12-17 03:30 UTC.** On mainnet,
+v0.1.0 cannot send after that block. Three things to know first:
+
+- **Copy your wallet folder before opening the new app.** It changes the
+  wallet database, and v0.1.0 cannot open it afterwards.
+- **Update the board with `leekwallet-s3cam-0.2.0-update.bin`.** It keeps your
+  seed. The `provision` image erases it.
+- Still not audited, with no secure boot or flash encryption: small amounts
+  only.
+
+All changes:
+
 - **NU8** (ZIP 280): active on testnet since block 4,726,000 and due on mainnet
   at block 3,685,000, about 2026-12-17 03:30 UTC. Both signers
   accept its branch id, `0x42e13092`, for v6 transactions, which stay valid;

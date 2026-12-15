@@ -38,6 +38,12 @@ _Static_assert(TALL_PROMPT_Y + 7 <= 128, "splash prompt runs off the tall panel"
 _Static_assert(TALL_PROMPT_Y >= TALL_TEXT_Y + 2 * TALL_LINE_GAP + 9, "splash prompt crowds the text");
 _Static_assert(WIDE_PROMPT_Y + 7 <= 64, "splash prompt runs off the wide panel");
 _Static_assert(HALF_H <= 64, "half-size logo taller than the frame");
+/* Each line must fit beside the half-size logo on the 128x64 panels (6 px a
+ * character, the last column blank); centring a longer one cuts its end off. */
+#define SPLASH_TEXT_W(s) ((int)(sizeof(s) - 1) * 6 - 1)
+_Static_assert(SPLASH_TEXT_W(SPLASH_LINE_1) <= 128 - WIDE_TEXT_X, "splash line 1 too wide for the wide panel");
+_Static_assert(SPLASH_TEXT_W(SPLASH_LINE_2) <= 128 - WIDE_TEXT_X, "splash line 2 too wide for the wide panel");
+_Static_assert(SPLASH_TEXT_W(SPLASH_LINE_3) <= 128 - WIDE_TEXT_X, "splash line 3 too wide for the wide panel");
 
 static const char *const LINES[3] = { SPLASH_LINE_1, SPLASH_LINE_2, SPLASH_LINE_3 };
 

@@ -3,7 +3,7 @@
  *
  * The pot from the website opens its lid, the key rises and sparkles, and the
  * logo holds with three lines under it: "@gmLeekWallet", the version and
- * codename, and "the white road", plus a blinking prompt ("Push the knob").
+ * codename, and "the stinky one", plus a blinking prompt ("Push the knob").
  * It IS the boot screen: it loops until the user asks for the PIN, and the
  * unlock screen falls back to it when left alone. The PIN logic does not
  * know it exists.
@@ -37,7 +37,7 @@
 
 #define SPLASH_LINE_1 "@gmLeekWallet"
 #define SPLASH_LINE_2 "v" LEEK_FW_VERSION " " LEEK_FW_CODENAME
-#define SPLASH_LINE_3 "the white road"
+#define SPLASH_LINE_3 "the stinky one"
 
 #define SPLASH_TALL_BYTES (128 * 128 / 8)
 #define SPLASH_WIDE_BYTES (128 * 64 / 8)
