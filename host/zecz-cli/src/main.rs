@@ -65,6 +65,30 @@ struct QrShow {
     /// Milliseconds each frame stays up.
     #[arg(long, default_value_t = qr::DEFAULT_INTERVAL_MS, value_name = "MS")]
     qr_interval: u64,
+    /// The UR type of the loop: ours, or Keystone's ur:zcash-pczt (the same
+    /// signer view in a CBOR map {1: bytes}), which the board also reads. The
+    /// board answers ur:leek-zsig either way.
+    #[arg(long, value_enum, default_value_t = QrType::LeekPczt)]
+    qr_type: QrType,
+}
+
+/// The UR type `--qr-type` shows the signer view as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum QrType {
+    /// ur:leek-pczt, a CBOR byte string.
+    LeekPczt,
+    /// ur:zcash-pczt, Keystone's CBOR map {1: bytes}.
+    ZcashPczt,
+}
+
+impl QrType {
+    fn encoder(self, view: &[u8], max_fragment: usize) -> Result<leek_ur::Encoder> {
+        match self {
+            QrType::LeekPczt => leek_ur::Encoder::leek_pczt(view, max_fragment),
+            QrType::ZcashPczt => leek_ur::Encoder::zcash_pczt(view, max_fragment),
+        }
+        .map_err(|e| anyhow!("{e}"))
+    }
 }
 
 /// How to reach the board: its USB serial port, or Bluetooth LE.
@@ -517,16 +541,17 @@ fn cmd_shield(profile: Profile, out: &Path, compact: bool, qr: &QrShow) -> Resul
     show_qr(&p.signer_view, qr, false)
 }
 
-/// The signer view as an animated ur:leek-pczt: an HTML page
+/// The signer view as an animated ur:leek-pczt (or ur:zcash-pczt): an HTML page
 /// if asked, then the terminal loop if asked (or if nothing else was, for
 /// `qr-show`).
 fn show_qr(view: &[u8], qr: &QrShow, terminal_by_default: bool) -> Result<()> {
     if !qr.wanted() && !terminal_by_default {
         return Ok(());
     }
-    let e = leek_ur::Encoder::leek_pczt(view, qr.qr_fragment).map_err(|e| anyhow!("{e}"))?;
+    let e = qr.qr_type.encoder(view, qr.qr_fragment)?;
     println!(
-        "QR signing. ur:leek-pczt: {} B in {} fragment(s) of {} B, {} ms a frame.",
+        "QR signing. ur:{}: {} B in {} fragment(s) of {} B, {} ms a frame.",
+        e.ur_type(),
         view.len(),
         e.seq_len(),
         e.fragment_len(),

@@ -1,4 +1,5 @@
-/* The QR entrance. See airgap.h: ur:leek-pczt in, ur:leek-zsig out. */
+/* The QR entrance. See airgap.h: ur:leek-pczt (or Keystone's ur:zcash-pczt)
+   in, ur:leek-zsig out. */
 
 #include "airgap.h"
 
@@ -127,9 +128,9 @@ AirgapScan airgap_scan_feed(const char *ur, size_t len)
         return AIRGAP_SCAN_UNREADABLE;
     }
 
-    /* Complete. One type is signable; anything else is refused and the
+    /* Complete. Two types carry a PCZT; anything else is refused and the
        assembly dropped, so the next scan starts clean. */
-    if (strcmp(scan.type, AIRGAP_UR_PCZT) == 0) {
+    if (strcmp(scan.type, AIRGAP_UR_PCZT) == 0 || strcmp(scan.type, AIRGAP_UR_ZCASH_PCZT) == 0) {
         return AIRGAP_SCAN_PCZT;
     }
     ESP_LOGW(TAG, "refusing a complete ur:%s", scan.type);
@@ -156,6 +157,16 @@ static const uint8_t *cbor_bstr(const uint8_t *m, size_t len, size_t *out_len)
     return m + hdr;
 }
 
+/* The PCZT of a ur:zcash-pczt message, or NULL: the map {1: bytes} with
+   exactly one entry, key 1, and the byte string ending the message (as
+   Keystone's ZcashPCZT.toCBOR() writes it). Anything else is refused, not
+   skipped: a key this reader does not know may change what is signed. */
+static const uint8_t *cbor_pczt_map(const uint8_t *m, size_t len, size_t *out_len)
+{
+    if (len < 2 || m[0] != 0xA1 || m[1] != 0x01) return NULL;
+    return cbor_bstr(m + 2, len - 2, out_len);
+}
+
 static uint8_t loaded_sha[32];
 static bool    loaded;
 
@@ -164,7 +175,10 @@ int airgap_load_pczt(uint32_t account, uint8_t network, const zs_summary **summa
     *summary = NULL;
     size_t mlen = 0, plen = 0;
     const uint8_t *m = ur_decoder_message(&scan, &mlen);
-    const uint8_t *pczt = m ? cbor_bstr(m, mlen, &plen) : NULL;
+    const bool keystone = strcmp(scan.type, AIRGAP_UR_ZCASH_PCZT) == 0;
+    const uint8_t *pczt = !m          ? NULL
+                          : keystone ? cbor_pczt_map(m, mlen, &plen)
+                                     : cbor_bstr(m, mlen, &plen);
     int rc;
     if (!pczt || plen == 0) {
         rc = ZS_E_PARSE;

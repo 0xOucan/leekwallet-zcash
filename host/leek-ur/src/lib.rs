@@ -6,6 +6,11 @@
 //! `.zsig`), as `firmware/src/airgap.c` reads and writes them and as
 //! Hummingbird's `UR.fromBytes` builds them on the Zodl fork.
 //!
+//! The board also reads Keystone's `ur:zcash-pczt` (registry tag 49204), a
+//! CBOR map `{1: bytes}` that holds the same signer view: see
+//! [`wrap_zcash_pczt`]. It still answers with `ur:leek-zsig`, the
+//! signatures only (`docs/zcash/FORMATS.md`, "Keystone's ur:zcash-pczt").
+//!
 //! This is the host twin of `firmware/src/ur.c`, `ur-fountain.c`,
 //! `ur-encoder.c` and `ur-decoder.c`, and it is held to the same vectors:
 //! the parts Blockchain Commons' bc-ur printed for a known message and the
@@ -32,6 +37,11 @@ use sha2::{Digest, Sha256};
 pub const UR_PCZT: &str = "leek-pczt";
 /// The board's `.zsig` coming back.
 pub const UR_ZSIG: &str = "leek-zsig";
+/// Keystone's type for a PCZT (`@keystonehq/bc-ur-registry-zcash`), which
+/// the board also accepts going in.
+pub const UR_ZCASH_PCZT: &str = "zcash-pczt";
+/// The one key of a `ur:zcash-pczt` map: the PCZT bytes.
+const ZCASH_PCZT_DATA_KEY: u32 = 1;
 
 /// bc-ur's floor, so tiny frames never drive the fragment count up.
 pub const MIN_FRAGMENT_LEN: usize = 10;
@@ -73,6 +83,8 @@ pub enum UrError {
     WrongType { found: String, want: String },
     /// The message is not one CBOR byte string.
     NotBytes,
+    /// The message is not exactly the map `{1: bytes}` of a `ur:zcash-pczt`.
+    NotPcztMap,
     /// An empty message, or an encoder asked for nothing.
     Empty,
     /// The parts given ran out before the message was complete.
@@ -90,6 +102,7 @@ impl fmt::Display for UrError {
             UrError::Checksum => write!(f, "the assembled message failed its checksum"),
             UrError::WrongType { found, want } => write!(f, "expected ur:{want}, scanned ur:{found}"),
             UrError::NotBytes => write!(f, "the UR does not carry one CBOR byte string"),
+            UrError::NotPcztMap => write!(f, "the ur:zcash-pczt is not the CBOR map {{1: bytes}}"),
             UrError::Empty => write!(f, "an empty UR message"),
             UrError::Incomplete { remaining } => write!(f, "the parts ran out with {remaining} fragment(s) still missing"),
         }
@@ -243,6 +256,54 @@ pub fn unwrap_bytes(message: &[u8]) -> Result<&[u8], UrError> {
         return Err(UrError::NotBytes);
     }
     Ok(&message[n..])
+}
+
+/// The CBOR map `{1: pczt}` around a PCZT: the message of Keystone's
+/// `ur:zcash-pczt`, byte for byte as its registry's `ZcashPCZT.toCBOR()`
+/// writes it.
+pub fn wrap_zcash_pczt(pczt: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(pczt.len() + 7);
+    cbor_head(&mut out, 5, 1);
+    cbor_head(&mut out, 0, u64::from(ZCASH_PCZT_DATA_KEY));
+    out.extend_from_slice(&wrap_bytes(pczt));
+    out
+}
+
+/// The PCZT of a `ur:zcash-pczt` message, as `airgap.c`'s `cbor_pczt_map`
+/// reads it: a map of exactly one entry, key 1, whose value is one byte
+/// string that ends the message. Anything else (another key, a second
+/// entry, bytes after it) is refused rather than skipped.
+pub fn unwrap_zcash_pczt(message: &[u8]) -> Result<&[u8], UrError> {
+    let (major, entries, n) = cbor_read_head(message).ok_or(UrError::NotPcztMap)?;
+    if major != 5 || entries != 1 {
+        return Err(UrError::NotPcztMap);
+    }
+    let rest = &message[n..];
+    let (major, key, n) = cbor_read_head(rest).ok_or(UrError::NotPcztMap)?;
+    if major != 0 || key != ZCASH_PCZT_DATA_KEY {
+        return Err(UrError::NotPcztMap);
+    }
+    unwrap_bytes(&rest[n..]).map_err(|_| UrError::NotPcztMap)
+}
+
+/// The message of a `ur:<ur_type>` around `payload`: the `{1: bytes}` map
+/// for `ur:zcash-pczt`, a CBOR byte string for every type of ours.
+pub fn wrap_message(ur_type: &str, payload: &[u8]) -> Vec<u8> {
+    if ur_type == UR_ZCASH_PCZT {
+        wrap_zcash_pczt(payload)
+    } else {
+        wrap_bytes(payload)
+    }
+}
+
+/// The bytes inside a complete `ur:<ur_type>` message: [`wrap_message`]
+/// the other way round.
+pub fn unwrap_message<'a>(ur_type: &str, message: &'a [u8]) -> Result<&'a [u8], UrError> {
+    if ur_type == UR_ZCASH_PCZT {
+        unwrap_zcash_pczt(message)
+    } else {
+        unwrap_bytes(message)
+    }
 }
 
 // ------------------------------------------------------------- the fountain
@@ -428,6 +489,16 @@ impl Encoder {
             return Err(UrError::Empty);
         }
         Encoder::new(UR_PCZT, &wrap_bytes(view), max_fragment_len)
+    }
+
+    /// Keystone's `ur:zcash-pczt` for a signer view: the view in the map
+    /// `{1: bytes}`. The board reads it like `ur:leek-pczt` and answers with
+    /// `ur:leek-zsig`.
+    pub fn zcash_pczt(view: &[u8], max_fragment_len: usize) -> Result<Self, UrError> {
+        if view.is_empty() {
+            return Err(UrError::Empty);
+        }
+        Encoder::new(UR_ZCASH_PCZT, &wrap_message(UR_ZCASH_PCZT, view), max_fragment_len)
     }
 
     /// `ur:leek-zsig` for a `.zsig` (the board's reply; for tests and tools).
@@ -807,7 +878,7 @@ impl Decoder {
 }
 
 /// Feed `parts` (blank lines and `#` comments skipped) until a message of
-/// type `want` is complete; returns the bytes inside its CBOR byte string.
+/// type `want` is complete; returns the bytes inside it ([`unwrap_message`]).
 /// For `zecz finish --qr-zsig` and the tests: a whole recording at once.
 pub fn decode_bytes<'a>(want: &str, parts: impl IntoIterator<Item = &'a str>) -> Result<Vec<u8>, UrError> {
     let mut d = Decoder::new();
@@ -822,7 +893,7 @@ pub fn decode_bytes<'a>(want: &str, parts: impl IntoIterator<Item = &'a str>) ->
             }
         }
         if d.receive(line)? == Received::Complete {
-            return Ok(unwrap_bytes(d.message().expect("complete"))?.to_vec());
+            return Ok(unwrap_message(want, d.message().expect("complete"))?.to_vec());
         }
     }
     Err(UrError::Incomplete { remaining: if d.seq_len() == 0 { 1 } else { d.remaining() } })
@@ -848,6 +919,68 @@ mod tests {
         assert_eq!(unwrap_bytes(&[0x43, 1, 2]), Err(UrError::NotBytes)); // short
         assert_eq!(unwrap_bytes(&[0x42, 1, 2, 3]), Err(UrError::NotBytes)); // trailing
         assert_eq!(unwrap_bytes(&[0x62, b'a', b'b']), Err(UrError::NotBytes)); // text
+    }
+
+    /// Keystone's own vector (`@keystonehq/bc-ur-registry-zcash`,
+    /// `__tests__/ZcashPCZT.test.ts`): `ZcashPCZT.toCBOR()` of a 336-byte PCZT.
+    const KEYSTONE_ZCASH_PCZT: &str = include_str!("../../../vectors/ur/keystone_zcash_pczt.cbor.hex");
+    /// Where the PCZT starts in that CBOR: map(1), key 1, bytes(2-byte length).
+    const KEYSTONE_HEADER: usize = 5;
+
+    fn keystone_cbor() -> Vec<u8> {
+        let hex = KEYSTONE_ZCASH_PCZT.trim();
+        (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect()
+    }
+
+    #[test]
+    fn zcash_pczt_matches_keystones_registry() {
+        let cbor = keystone_cbor();
+        let pczt = &cbor[KEYSTONE_HEADER..];
+        assert!(pczt.starts_with(b"PCZT"));
+        assert_eq!(wrap_zcash_pczt(pczt), cbor);
+        assert_eq!(unwrap_zcash_pczt(&cbor).unwrap(), pczt);
+        assert_eq!(unwrap_message(UR_ZCASH_PCZT, &cbor).unwrap(), pczt);
+        assert_eq!(wrap_message(UR_PCZT, pczt), wrap_bytes(pczt));
+        // Small payloads use the short heads.
+        assert_eq!(wrap_zcash_pczt(&[9]), [0xA1, 0x01, 0x41, 9]);
+    }
+
+    #[test]
+    fn zcash_pczt_refuses_any_other_shape() {
+        let cbor = keystone_cbor();
+        let mut trailing = cbor.clone();
+        trailing.push(0);
+        let mut key2 = cbor.clone();
+        key2[1] = 0x02;
+        let mut two_entries = cbor.clone();
+        two_entries[0] = 0xA2;
+        let mut text_value = cbor.clone();
+        text_value[2] = 0x79; // text string, same length
+        for (bad, why) in [
+            (&cbor[KEYSTONE_HEADER - 3..], "a bare byte string (leek-pczt's shape)"),
+            (&trailing[..], "a byte after the map"),
+            (&key2[..], "key 2"),
+            (&two_entries[..], "two entries"),
+            (&text_value[..], "a text value"),
+            (&cbor[..cbor.len() - 1], "cut short"),
+            (&[0xA1, 0x01][..], "no value"),
+            (&[][..], "empty"),
+        ] {
+            assert_eq!(unwrap_zcash_pczt(bad), Err(UrError::NotPcztMap), "{why}");
+        }
+    }
+
+    #[test]
+    fn zcash_pczt_round_trips_through_the_fountain() {
+        let cbor = keystone_cbor();
+        let pczt = &cbor[KEYSTONE_HEADER..];
+        let e = Encoder::zcash_pczt(pczt, 60).unwrap();
+        assert_eq!(e.ur_type(), UR_ZCASH_PCZT);
+        let parts: Vec<String> = (1..=e.seq_len() + 3).map(|i| e.part(i).unwrap()).collect();
+        assert!(parts[0].starts_with("ur:zcash-pczt/1-"));
+        assert_eq!(decode_bytes(UR_ZCASH_PCZT, parts.iter().map(String::as_str)).unwrap(), pczt);
+        assert!(matches!(decode_bytes(UR_PCZT, parts.iter().map(String::as_str)), Err(UrError::WrongType { .. })));
+        assert_eq!(Encoder::zcash_pczt(&[], 60).err(), Some(UrError::Empty));
     }
 
     #[test]

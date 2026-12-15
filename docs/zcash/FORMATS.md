@@ -174,6 +174,7 @@ for pairing.
 | `ur:leek-pczt` | host → board | the signer view (`*.pczt` bytes) in one CBOR byte string |
 | `ur:leek-zsig` | board → host | the `*.zsig` in one CBOR byte string |
 | `ur:leek-zcash-accounts` | board → host (View key) | the account record below, as is |
+| `ur:zcash-pczt` | host → board | Keystone's type: the same signer view in the CBOR map `{1: bytes}` (below) |
 
 A decoder pins a message's type, length and checksum at its first part
 and refuses parts of another message. After three of them in a row it
@@ -216,6 +217,61 @@ the SDK's `qr_display_hints()`; measured 2026-11-11 in
 
 With board firmware older than 2026-11-11, `qr_defaults()` (50 B, 500 ms)
 is the safe choice.
+
+### Keystone's `ur:zcash-pczt`
+
+The `leek-*` types are LeekWallet's own. They are not in a UR registry.
+Keystone's `zcash-pczt` (registry tag 49204, in
+[`@keystonehq/bc-ur-registry-zcash`](https://github.com/KeystoneHQ/keystone-sdk-base/tree/main/packages/ur-registry-zcash)
+and the Keystone 3 firmware's `docs/protocols/ur_registrys/zcash.md`) is
+the one Zcash PCZT type that wallets already use. Its CDDL:
+
+```cddl
+zcash-pczt = {
+    1: bytes, ; the PCZT (ZIP 374)
+}
+```
+
+The board reads it as well as `ur:leek-pczt` (from the release after v0.2.0,
+`firmware/src/airgap.c`):
+
+- **The bytes are the same.** Zodl sends Keystone the PCZT after
+  `redact_pczt_for_signer`, the same signer view as ours. The board checks
+  it and shows the same review pages as for `ur:leek-pczt` or USB.
+- **The map must be exactly `{1: bytes}`:** one entry, key 1, a byte string
+  that ends the message. Another key, a second entry, a text value or bytes
+  after the map are refused ("not a PCZT this device can read"). A key the
+  board does not know could change what is signed, so it is not skipped.
+- **The answer is `ur:leek-zsig`, not `ur:zcash-pczt`.** Keystone answers
+  with the whole PCZT, signatures inserted. The board answers with the
+  signatures only (`*.zsig`, above), and the host applies them to its own
+  copy (`leek-zcash`'s `apply_zsig`, or the `pczt` crate's `Signer`). So a
+  wallet that speaks `ur:zcash-pczt` to the board must read `ur:leek-zsig`
+  back.
+- **The size limit is 16 KB of fragments** on the board (Keystone's is
+  32 KB), and 128 fragments of at most 512 B. A single send is a few KB.
+- **The frame rate.** The board's camera needs larger, slower frames than
+  Keystone's: see "Showing `ur:leek-pczt` to the board" below. The same
+  settings apply to `ur:zcash-pczt`.
+- **No vendor stamp.** The board does not write
+  `keystone:fw_version` or any other proprietary field. Zodl's Keystone
+  flow checks that field, so Zodl cannot use the board through its
+  Keystone flow, and the board does not pretend to be a Keystone.
+
+Test it from a laptop: `zecz qr-show --in tx.pczt --qr-type zcash-pczt`
+shows the loop as `ur:zcash-pczt`, and `zecz qr-scan` reads the board's
+`ur:leek-zsig` as usual. The tests:
+
+- `host/leek-ur` (`zcash_pczt_*`): the CBOR is byte for byte Keystone's
+  own vector (`vectors/ur/keystone_zcash_pczt.cbor.hex`, from the
+  registry's `ZcashPCZT.test.ts`), every other shape is refused, and a
+  fountain loop round-trips.
+- `vectors/ur/main_iw_send_nu7_compact.120.zcash-pczt.txt`: the host's
+  parts of a real signer view; the board's encoder prints the same lines
+  and its decoder reads them (`firmware/sim/test_ur_fixtures.c`).
+- `firmware/sim/test_ui.c`: a scanned `ur:zcash-pczt` reaches the review
+  and is answered with `ur:leek-zsig`; the same PCZT in five other shapes
+  is refused on the Scan screen.
 
 ### Check address: a plain address QR
 

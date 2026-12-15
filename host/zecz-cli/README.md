@@ -295,6 +295,9 @@ $T send --to <address> --amount 0.001 --zec --out tx.pczt --qr
 $T send --to <address> --amount 0.001 --zec --out tx.pczt --qr-html tx-qr.html
 #    Show an existing PCZT again, denser or slower:
 $T qr-show --in tx.pczt --qr-fragment 40 --qr-interval 800
+#    The same view as Keystone's ur:zcash-pczt, which the board also reads
+#    (it still answers ur:leek-zsig):
+$T qr-show --in tx.pczt --qr-type zcash-pczt
 
 # 2. On the board: Scan, point its camera at the code, review, ACCEPT.
 #    The board then shows its signature as a QR code.

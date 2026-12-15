@@ -1577,12 +1577,15 @@ static void test_sd_card_signing(void)
 }
 
 /* QR air gap: a ur:leek-pczt animated by the companion, scanned part by part,
- * reviewed on the usual pages; ACCEPT shows ur:leek-zsig. */
+ * reviewed on the usual pages; ACCEPT shows ur:leek-zsig. Keystone's
+ * ur:zcash-pczt ({1: bytes}) goes the same way and gets the same answer. */
 #include "ur-encoder.h"
 
-static void test_qr_airgap_signing(void)
+static void test_qr_airgap_signing_as(const char *type)
 {
-    printf("== QR: a scanned ur:leek-pczt is reviewed and answered with ur:leek-zsig\n");
+    printf("== QR: a scanned ur:%s is reviewed and answered with ur:leek-zsig\n", type);
+    const bool keystone = strcmp(type, "zcash-pczt") == 0;
+    const size_t head = keystone ? 2 : 0;   /* map(1), key 1 */
     const zv_pczt_vector *v = &ZV_PCZT[0];
     boot_device();
     CHECK(pin_set("1234") && pin_verify("1234"), "setup: PIN");
@@ -1593,13 +1596,15 @@ static void test_qr_airgap_signing(void)
 
     FILE *f = fopen(v->file, "rb");
     static uint8_t cbor[8192];
-    size_t n = f ? fread(cbor + 3, 1, sizeof cbor - 3, f) : 0;
+    size_t n = f ? fread(cbor + head + 3, 1, sizeof cbor - head - 3, f) : 0;
     if (f) fclose(f);
-    cbor[0] = 0x59;   /* CBOR byte string, 2-byte length */
-    cbor[1] = (uint8_t)(n >> 8);
-    cbor[2] = (uint8_t)n;
+    cbor[0] = 0xA1;   /* only read for ur:zcash-pczt */
+    cbor[1] = 0x01;
+    cbor[head + 0] = 0x59;   /* CBOR byte string, 2-byte length */
+    cbor[head + 1] = (uint8_t)(n >> 8);
+    cbor[head + 2] = (uint8_t)n;
     static UrEncoder enc;
-    CHECK(ur_encoder_init(&enc, "leek-pczt", cbor, n + 3, 200), "encoder");
+    CHECK(ur_encoder_init(&enc, type, cbor, head + n + 3, 200), "encoder");
     go(SCREEN_SCAN);
     char part[600];
     for (int i = 0; i < 400 && ui_get_screen() == SCREEN_SCAN; i++) {
@@ -1613,6 +1618,13 @@ static void test_qr_airgap_signing(void)
     CHECK(strncmp(fake_oled_qr_data(), "UR:LEEK-ZSIG/", 13) == 0, "QR shows \"%.20s\"", fake_oled_qr_data());
     CHECK(ui_sign_outcome() == SIGN_PENDING, "a QR signature answered a host");
 }
+
+static void test_qr_airgap_signing(void)
+{
+    test_qr_airgap_signing_as("leek-pczt");
+    test_qr_airgap_signing_as("zcash-pczt");
+}
+
 
 
 /* ============================================================================
@@ -3957,6 +3969,67 @@ static void scan_it(const char *type, const uint8_t *cbor, size_t len)
     }
 }
 
+/* A ur:zcash-pczt that is not exactly {1: bytes} never reaches the review,
+ * though it holds a PCZT the board signs (the control case): another key, a
+ * second entry promised, a byte after the map, a text value, or our own bare
+ * byte string under Keystone's type. */
+static void test_qr_zcash_pczt_refuses_other_shapes(void)
+{
+    printf("== QR: a ur:zcash-pczt not shaped {1: bytes} is refused\n");
+    const zv_pczt_vector *v = &ZV_PCZT[0];
+    static uint8_t good[8192], bad[8192];
+    FILE *f = fopen(v->file, "rb");
+    const size_t n = f ? fread(good + 5, 1, sizeof good - 6, f) : 0;
+    if (f) fclose(f);
+    CHECK(n > 0, "setup: %s", v->file);
+    good[0] = 0xA1;   /* map, one entry */
+    good[1] = 0x01;   /* key 1 */
+    good[2] = 0x59;   /* byte string, 2-byte length */
+    good[3] = (uint8_t)(n >> 8);
+    good[4] = (uint8_t)n;
+    const size_t len = n + 5;
+    enum { CONTROL, KEY_2, TWO_ENTRIES, TRAILING, TEXT_VALUE, BARE_BYTES, CASES };
+    static const char *const WHY[CASES] = {
+        "the control", "key 2", "two entries promised", "a byte after the map",
+        "a text value", "a bare byte string",
+    };
+    for (int c = 0; c < CASES; c++) {
+        memcpy(bad, good, len);
+        size_t blen = len;
+        const uint8_t *msg = bad;
+        switch (c) {
+            case KEY_2:       bad[1] = 0x02; break;
+            case TWO_ENTRIES: bad[0] = 0xA2; break;
+            case TRAILING:    bad[blen++] = 0x00; break;
+            case TEXT_VALUE:  bad[2] = 0x79; break;
+            case BARE_BYTES:  msg = bad + 2; blen -= 2; break;
+            default: break;
+        }
+        boot_device();
+        CHECK(pin_set("1234") && pin_verify("1234"), "setup: PIN");
+        CHECK(fake_wallet_preload(v->mnemonic) == 1, "setup: seed");
+        go(SCREEN_SETTINGS);
+        select_menu_item("Net Mainnet");
+        press(BUTTON_ACCEPT);
+        go(SCREEN_SCAN);
+        static UrEncoder enc;
+        CHECK(ur_encoder_init(&enc, "zcash-pczt", msg, blen, 200), "%s: encoder", WHY[c]);
+        char part[600];
+        for (int i = 0; i < 400 && ui_get_screen() == SCREEN_SCAN &&
+                        strcmp(ui__scan_status_for_test(), "not a PCZT this devic") != 0; i++) {
+            ur_encoder_next_part(&enc, part, sizeof part);
+            ui__scan_feed_for_test(part);
+        }
+        if (c == CONTROL) {
+            CHECK(ui_get_screen() == SCREEN_ZSIGN_REVIEW, "the control did not reach the review (%d)", ui_get_screen());
+            continue;
+        }
+        CHECK(ui_get_screen() == SCREEN_SCAN, "%s: left the scanner (%d)", WHY[c], ui_get_screen());
+        CHECK(strcmp(ui__scan_status_for_test(), "not a PCZT this devic") == 0,
+              "%s: read as \"%s\"", WHY[c], ui__scan_status_for_test());
+    }
+}
+
 /* The scanner keeps assembling, and refuses every complete UR until a Zcash
  * type exists (airgap.h). Nothing scanned may move the screen. */
 static void test_scan_assembles_then_refuses_every_type(void)
@@ -4291,6 +4364,7 @@ int main(void)
     test_wrong_network_notice();
     test_sd_card_signing();
     test_qr_airgap_signing();
+    test_qr_zcash_pczt_refuses_other_shapes();
     test_scan_assembles_then_refuses_every_type();
     test_scan_follows_a_sender_that_switched();
     test_view_key_qr();
